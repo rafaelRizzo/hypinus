@@ -1,6 +1,8 @@
 # Production, as deployed by Dokploy: Traefik reaches the services inside the network,
 # with domains set in Dokploy. On a development machine compose.override.yaml adds
 # the local ports. Variables are described in .env.example.
+name: hypinus
+
 services:
   db:
     image: postgres:18-alpine
