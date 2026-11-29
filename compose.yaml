@@ -1,0 +1,91 @@
+# Production, as deployed by Dokploy: Traefik reaches the services inside the network,
+# with domains set in Dokploy. On a development machine compose.override.yaml adds
+# the local ports. Variables are described in .env.example.
+services:
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hypinu
+      POSTGRES_DB: hypinu
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?defina POSTGRES_PASSWORD}
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "hypinu"]
+      interval: 5s
+      retries: 10
+
+  # S3 compatible storage for attachments. Beta software: back up its volume.
+  # Domain (HTTPS): port 8080.
+  alarik:
+    # Pinned: update the digest on purpose, after backing up the volume.
+    image: ghcr.io/achtungsoftware/alarik@sha256:4a1fe05f4526c178e37bb2eb3cff0a18555f65bc202cc2d13c7bc0542e46845a
+    restart: unless-stopped
+    environment:
+      API_BASE_URL: ${S3_PUBLIC_URL:?defina S3_PUBLIC_URL}
+      CONSOLE_BASE_URL: http://localhost:3095
+      ADMIN_USERNAME: hypinu
+      ADMIN_PASSWORD: ${ALARIK_ADMIN_PASSWORD:?defina ALARIK_ADMIN_PASSWORD}
+      JWT: ${ALARIK_JWT:?defina ALARIK_JWT}
+      ALLOW_ACCOUNT_CREATION: "false"
+      ALARIK_REGION: us-east-1
+      DEFAULT_ACCESS_KEY: ${S3_ACCESS_KEY:?defina S3_ACCESS_KEY}
+      DEFAULT_SECRET_KEY: ${S3_SECRET_KEY:?defina S3_SECRET_KEY}
+      DEFAULT_BUCKETS: hypinu
+    volumes:
+      - alarik:/app/Storage
+    expose:
+      - "8080"
+
+  # The API and the real time events. Domain (HTTPS): port 3333.
+  server:
+    build: .
+    restart: unless-stopped
+    environment:
+      # POSTGRES_PASSWORD must be URL safe (see .env.example).
+      DATABASE_URL: postgres://hypinu:${POSTGRES_PASSWORD}@db:5432/hypinu
+      S3_ENDPOINT: http://alarik:8080
+      S3_PUBLIC_URL: ${S3_PUBLIC_URL}
+      S3_BUCKET: hypinu
+      S3_REGION: us-east-1
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      S3_SECRET_KEY: ${S3_SECRET_KEY}
+      # The address clients use (wss:// outside localhost) and the internal one.
+      LIVEKIT_URL: ${LIVEKIT_PUBLIC_URL:?defina LIVEKIT_PUBLIC_URL}
+      LIVEKIT_API_URL: http://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+    expose:
+      - "3333"
+    depends_on:
+      db:
+        condition: service_healthy
+      alarik:
+        condition: service_started
+
+  # Voice and screen rooms (ADR 0013). Domain (HTTPS, used as wss://): port 7880.
+  livekit:
+    # 1.13.11, pinned: update on purpose.
+    image: livekit/livekit-server@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20
+    restart: unless-stopped
+    # The address announced to clients: the public IP of the machine.
+    command: ["--node-ip", "${LIVEKIT_NODE_IP:?defina LIVEKIT_NODE_IP}"]
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?defina LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?defina LIVEKIT_API_SECRET}"
+      LIVEKIT_CONFIG: |
+        rtc:
+          tcp_port: 7881
+          udp_port: 7882
+        room:
+          max_participants: 25
+    expose:
+      - "7880"
+    # Audio and video do not go through Traefik: open these two in the firewall.
+    ports:
+      - "${LIVEKIT_BIND:-0.0.0.0}:7881:7881"
+      - "${LIVEKIT_BIND:-0.0.0.0}:7882:7882/udp"
+
+volumes:
+  db:
+  alarik:

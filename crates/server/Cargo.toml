@@ -1,0 +1,26 @@
+[package]
+name = "hypinu-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+argon2 = "0.6.0"
+axum = { version = "0.8.9", features = ["ws"] }
+base64 = "0.22"
+hmac = "0.13"
+getrandom = "0.4.3"
+hex = "0.4.3"
+protocol.workspace = true
+rusty-s3 = "0.12.0"
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+sha2 = "0.11.2"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "net", "sync", "signal", "time"] }
+ureq = { version = "3.5.2", features = ["json"] }
+dotenvy = "0.15.7"
+
+[dev-dependencies]
+tungstenite = "0.30.0"
+ureq = { version = "3.5.2", features = ["json"] }

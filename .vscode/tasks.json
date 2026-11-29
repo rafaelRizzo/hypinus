@@ -1,0 +1,30 @@
+{
+  // Ctrl+Shift+B: servidor e app, recompilando e reabrindo a cada arquivo salvo.
+  // Precisa do watchexec: cargo install watchexec-cli --locked
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "servidor (watch)",
+      "type": "shell",
+      "command": "watchexec -r -w crates/server -w crates/protocol -- cargo run -p hypinu-server",
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "group": "dev", "panel": "dedicated" }
+    },
+    {
+      "label": "app (watch)",
+      "type": "shell",
+      "command": "watchexec -r -w crates/client -w crates/protocol -- cargo run -p hypinu-client",
+      "options": { "env": { "HYPINUS_WATCH": "1" } },
+      "isBackground": true,
+      "problemMatcher": [],
+      "presentation": { "group": "dev", "panel": "dedicated" }
+    },
+    {
+      "label": "dev",
+      "dependsOn": ["servidor (watch)", "app (watch)"],
+      "problemMatcher": [],
+      "group": { "kind": "build", "isDefault": true }
+    }
+  ]
+}

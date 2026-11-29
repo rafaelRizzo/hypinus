@@ -1,0 +1,15 @@
+# Development only: `docker compose up` merges this file by itself and opens the
+# services on this computer. Dokploy deploys compose.yaml alone.
+services:
+  db:
+    ports:
+      - "127.0.0.1:5432:5432"
+  alarik:
+    ports:
+      - "127.0.0.1:8080:8080"
+  server:
+    ports:
+      - "127.0.0.1:3333:3333"
+  livekit:
+    ports:
+      - "127.0.0.1:7880:7880"

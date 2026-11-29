@@ -1,0 +1,9 @@
+/target
+.env
+# Local secrets and database copies must never be published
+.env.*
+!.env.example
+*.dump
+*.gpg
+senha.txt
+/.claude/

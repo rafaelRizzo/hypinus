@@ -1,0 +1,7 @@
+target
+.git
+.env
+.env.*
+*.dump
+*.gpg
+senha.txt
