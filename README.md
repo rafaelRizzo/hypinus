@@ -4,13 +4,26 @@ Chat de equipes open source, somente self-host. Cliente desktop em Rust com GPUI
 
 Estado: início do projeto. Servidor testado com PostgreSQL e Alarik; **o cliente ainda não foi revisado de ponta a ponta**. Há código para conversa, fórum e Kanban, anexos e mensagens de voz, reações, comunicados, webhooks e auditoria. Veja [TODO.md](TODO.md).
 
+## Como funciona
+
+Pense num Discord privado, no modelo do TeamSpeak: **o aplicativo é público, o servidor é de quem hospeda**. O app não traz servidor nem conteúdo, ele só se conecta ao endereço que você informar. Não há cadastro aberto nem lista pública de comunidades.
+
+1. Alguém hospeda o servidor (veja [Instalação em um servidor](#instalação-em-um-servidor-dokploy)). No primeiro início, o log mostra o convite do Dono, que cria a conta e a org.
+2. O Dono ou um Administrador copia um convite e envia a você, junto com o endereço do servidor.
+3. No app, clique em **Tenho um convite**, informe o **Servidor**, o convite, um usuário e uma senha. A conta passa a existir naquele servidor.
+4. Você pode entrar em outros servidores do mesmo jeito. Cada um fica salvo no app, com a própria sessão, e **Trocar de servidor** (em **Minha conta**) alterna entre eles. Um fica conectado por vez.
+
+As contas são independentes: a de um servidor não vale em outro, e os dados ficam só na máquina de quem hospeda.
+
+Em **Minha conta**, **Janela**, ligue **Minimizar ao fechar** para o X só minimizar o app. Para sair de verdade, use **Fechar o app** no mesmo lugar.
+
 ## Baixar (Windows)
 
 Pegue o `Hypinus-windows-x64.exe` na [última Release](../../releases/latest) e execute. Ele não tem assinatura digital: no aviso do SmartScreen, use **Mais informações** e **Executar assim mesmo**. O arquivo `.sha256` ao lado serve para conferir o download.
 
 Na tela de entrada, informe no campo **Servidor** o endereço `https://` da sua instalação. O último usado fica lembrado.
 
-Cada push na `main` publica uma versão `v0.1.N`, onde `N` é o número da execução no GitHub Actions. Pull requests só compilam o `.exe`, que fica anexado à execução.
+Cada push na `main` publica uma versão `v0.1.N`, onde `N` é o número da execução no GitHub Actions. Pull requests só compilam o `.exe`, que fica anexado à execução. Quando há versão nova, o app mostra **Baixar** na barra de título: feche o app, substitua o `.exe` e abra de novo.
 
 ## Estrutura
 

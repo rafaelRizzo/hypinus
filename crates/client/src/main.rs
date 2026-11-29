@@ -14,6 +14,7 @@ mod sounds;
 mod state;
 mod sync;
 mod ui;
+mod update;
 
 use futures::{StreamExt, channel::mpsc};
 use gpui_kit::{
@@ -84,6 +85,8 @@ pub struct Hypinu {
     /// The notice being timed out, and the timer that clears it.
     notice_timer: (SharedString, Option<Task<()>>),
     pub busy: bool,
+    /// Tag of a newer release, once one is found.
+    pub update: Option<SharedString>,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -304,6 +307,7 @@ impl Hypinu {
             notice: SharedString::default(),
             notice_timer: Default::default(),
             busy: false,
+            update: None,
             _subscriptions: subscriptions,
         }
     }
@@ -487,15 +491,29 @@ fn main() {
                 ..TitleBar::window_options()
             };
             gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| {
+                let app = cx.new(|cx| {
                     let mut app = Hypinu::new(window, cx);
                     #[cfg(debug_assertions)]
                     if app.start_demo(window, cx) {
                         return app;
                     }
+                    app.watch_updates(cx);
                     app.restore_session(cx);
                     app
-                })
+                });
+                // Signed out there is nothing to keep running, nor a way to the quit button.
+                let signed = app.downgrade();
+                window.on_window_should_close(cx, move |window, cx| {
+                    let stay = signed
+                        .upgrade()
+                        .is_some_and(|app| app.read(cx).chat.is_some())
+                        && settings::load().minimize_on_close;
+                    if stay {
+                        window.minimize_window();
+                    }
+                    !stay
+                });
+                app
             })
             .expect("failed to open window");
             cx.activate(true);

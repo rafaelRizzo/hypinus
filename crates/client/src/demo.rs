@@ -1,5 +1,5 @@
 //! Sample data to look at the screens without a server (debug builds only):
-//! set `HYPINU_DEMO` to `chat`, `forum`, `kanban`, `topic`, `admin`, `account`, `saved` or `confirm`.
+//! set `HYPINU_DEMO` to `chat`, `forum`, `kanban`, `topic`, `admin`, `account`, `saved`, `confirm`, `window` or `update`.
 //! Actions will fail.
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -104,6 +104,11 @@ impl Hypinu {
         let Ok(screen) = std::env::var("HYPINU_DEMO") else {
             return false;
         };
+        // The sign in screen with a newer release published.
+        if screen == "update" {
+            self.update = Some("v0.1.9".into());
+            return true;
+        }
         // The first screen, with servers already signed in to.
         if screen == "servers" {
             self.saved_servers = vec![
@@ -151,6 +156,12 @@ impl Hypinu {
             });
         } else if screen == "account" {
             cx.defer_in(window, |this, window, cx| this.open_account(window, cx));
+        } else if screen == "window" {
+            cx.defer_in(window, |this, window, cx| {
+                this.open_account(window, cx);
+                // The "Janela" section.
+                this.account_tab = 5;
+            });
         } else if screen == "about" {
             cx.defer_in(window, |this, window, cx| {
                 this.open_panel("Sobre o servidor", Hypinu::about_body, window, cx)

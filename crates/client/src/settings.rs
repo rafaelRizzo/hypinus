@@ -57,6 +57,8 @@ pub struct Settings {
     pub servers: Vec<String>,
     /// Light theme instead of the dark one.
     pub light: bool,
+    /// Closing the window only minimizes it, while signed in.
+    pub minimize_on_close: bool,
 }
 
 impl Default for Settings {
@@ -74,6 +76,7 @@ impl Default for Settings {
             server: None,
             servers: Vec::new(),
             light: false,
+            minimize_on_close: false,
         }
     }
 }

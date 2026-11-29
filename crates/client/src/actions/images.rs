@@ -7,6 +7,26 @@ use protocol::*;
 
 use crate::{Hypinu, media};
 
+#[cfg(windows)]
+fn to_clipboard(source: &std::path::Path) -> Result<(), String> {
+    let text = |error: &dyn std::fmt::Display| error.to_string();
+    let bytes = fs::read(source).map_err(|e| text(&e))?;
+    // By content: the cached file may have no extension.
+    let picture = image::load_from_memory(&bytes)
+        .map_err(|e| text(&e))?
+        .into_rgba8();
+    let (width, height) = (picture.width() as usize, picture.height() as usize);
+    arboard::Clipboard::new()
+        .and_then(|mut clipboard| {
+            clipboard.set_image(arboard::ImageData {
+                width,
+                height,
+                bytes: picture.into_raw().into(),
+            })
+        })
+        .map_err(|e| text(&e))
+}
+
 impl Hypinu {
     /// The picture on disk, if it was already fetched.
     fn picture_path(&self, id: i64) -> Option<PathBuf> {
@@ -30,16 +50,39 @@ impl Hypinu {
         let Some(source) = self.picture_path(attachment.id) else {
             return;
         };
-        let format = match attachment.mime.as_str() {
-            "image/jpeg" => ImageFormat::Jpeg,
-            "image/gif" => ImageFormat::Gif,
-            "image/webp" => ImageFormat::Webp,
-            _ => ImageFormat::Png,
-        };
-        self.notice = match fs::read(source) {
+        self.copy_picture_file(source, cx);
+    }
+
+    /// Said to be copied only once the clipboard took it.
+    #[cfg(windows)]
+    fn copy_picture_file(&mut self, source: PathBuf, cx: &mut Context<Self>) {
+        // Decoding a large picture takes a moment: off the UI thread.
+        let copy = cx.background_spawn(async move { to_clipboard(&source) });
+        cx.spawn(async move |this, cx| {
+            let copied = copy.await;
+            let _ = this.update(cx, |this, cx| {
+                this.notice = match copied {
+                    Ok(()) => "Imagem copiada".into(),
+                    Err(error) => format!("falha ao copiar: {error}").into(),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    #[cfg(not(windows))]
+    fn copy_picture_file(&mut self, source: PathBuf, cx: &mut Context<Self>) {
+        self.notice = match fs::read(&source) {
             Ok(bytes) => {
-                let image = Image::from_bytes(format, bytes);
-                cx.write_to_clipboard(ClipboardItem::new_image(&image));
+                let format = match image::guess_format(&bytes) {
+                    Ok(image::ImageFormat::Jpeg) => ImageFormat::Jpeg,
+                    Ok(image::ImageFormat::Gif) => ImageFormat::Gif,
+                    Ok(image::ImageFormat::WebP) => ImageFormat::Webp,
+                    _ => ImageFormat::Png,
+                };
+                let picture = Image::from_bytes(format, bytes);
+                cx.write_to_clipboard(ClipboardItem::new_image(&picture));
                 "Imagem copiada".into()
             }
             Err(error) => format!("falha ao copiar: {error}").into(),

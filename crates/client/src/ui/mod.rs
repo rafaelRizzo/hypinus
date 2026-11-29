@@ -313,15 +313,37 @@ impl Render for Hypinu {
             .as_ref()
             .and_then(|chat| chat.server())
             .map(|server| server.name.to_uppercase());
+        // Over the drag area of the title bar: without `occlude` the click moves the window.
+        let update = self.update.as_ref().map(|version| {
+            let button = btn("update")
+                .xsmall()
+                .primary()
+                .label(format!("Baixar {version}"))
+                .tooltip("Há uma versão nova: feche o app e substitua o arquivo")
+                .on_click(|_, _, cx| cx.open_url(&crate::update::download_url()));
+            let layer = div()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_2()
+                .flex()
+                .items_center()
+                .child(div().occlude().child(button));
+            fade_in("update-notice", layer, cx)
+        });
         let title_bar = TitleBar::new().child(
             div()
+                .relative()
                 .flex_1()
+                .h_full()
                 .flex()
+                .items_center()
                 .justify_center()
                 .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(cx.theme().muted_foreground)
-                .children(title),
+                .children(title)
+                .children(update),
         );
         v_flex()
             .size_full()

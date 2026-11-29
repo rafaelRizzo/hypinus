@@ -16,7 +16,11 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      # The app compares these with the latest release to offer the download.
       - run: cargo build --release --locked -p hypinu-client
+        env:
+          HYPINUS_VERSION: 0.1.${{ github.run_number }}
+          HYPINUS_REPOSITORY: ${{ github.repository }}
       # shortcut: loose unsigned .exe, add an installer and code signing when SmartScreen hurts.
       - name: Package
         run: |

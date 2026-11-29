@@ -29,12 +29,20 @@ const SIDEBAR_WIDTH: f32 = 220.;
 const CONTROL_WIDTH: f32 = 260.;
 
 /// In the order of the sidebar. The first group is about the account itself.
-const SECTIONS: [&str; 5] = ["Perfil", "Senha", "Voz e áudio", "Downloads", "Aparência"];
+const SECTIONS: [&str; 6] = [
+    "Perfil",
+    "Senha",
+    "Voz e áudio",
+    "Downloads",
+    "Aparência",
+    "Janela",
+];
 const PROFILE: usize = 0;
 const PASSWORD: usize = 1;
 const AUDIO: usize = 2;
 const DOWNLOADS: usize = 3;
 const APPEARANCE: usize = 4;
+const WINDOW: usize = 5;
 
 /// One line of the dialog: what it is on the left, the control on the right.
 struct Setting {
@@ -352,6 +360,17 @@ impl Hypinu {
             .checked(saved.ask_where)
             .on_click(cx.listener(|this, on: &bool, _, cx| this.set_ask_where(*on, cx)));
 
+        let minimize = Switch::new("minimize-on-close")
+            .cursor_pointer()
+            .checked(saved.minimize_on_close)
+            .on_click(cx.listener(|this, on: &bool, _, cx| this.set_minimize_on_close(*on, cx)));
+        // With the switch on, the close button of the window no longer quits.
+        let quit = btn("quit")
+            .w(px(CONTROL_WIDTH))
+            .icon(icon("power"))
+            .label("Fechar o app")
+            .on_click(|_, _, cx| cx.quit());
+
         let dark = cx.theme().mode.is_dark();
         let theme = |id: &'static str, symbol: &str, label: &'static str, light: bool| {
             btn(id)
@@ -454,6 +473,13 @@ impl Hypinu {
                 ask,
             ),
             Setting::new(APPEARANCE, "Tema", "Cores do aplicativo", themes),
+            Setting::new(
+                WINDOW,
+                "Minimizar ao fechar",
+                "O X mantém o app aberto na barra de tarefas",
+                minimize,
+            ),
+            Setting::new(WINDOW, "Encerrar", "Sai sem desconectar a conta", quit),
         ]
     }
 
