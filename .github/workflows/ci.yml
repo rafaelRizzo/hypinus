@@ -20,7 +20,7 @@ jobs:
     env:
       DATABASE_URL: postgres://postgres:ci@localhost:5432/postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --locked -p hypinu-protocol -p hypinu-server -- --include-ignored
@@ -29,7 +29,7 @@ jobs:
   client:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
