@@ -11,12 +11,12 @@ use ureq::{
 
 use crate::Hypinu;
 
-const VERSION: Option<&str> = option_env!("HYPINUS_VERSION");
+pub const VERSION: Option<&str> = option_env!("HYPINUS_VERSION");
 /// `owner/name` on GitHub.
 const REPOSITORY: Option<&str> = option_env!("HYPINUS_REPOSITORY");
 const EVERY: Duration = Duration::from_secs(3600);
 
-/// The browser downloads this and the member replaces the file.
+/// The browser downloads this and running it updates the installed copy.
 // shortcut: no self replacing, add it once the `.exe` is signed.
 pub fn download_url() -> String {
     let repository = REPOSITORY.unwrap_or_default();
@@ -28,7 +28,7 @@ fn numbers(version: &str) -> Option<Vec<u32>> {
     version.split('.').map(|part| part.parse().ok()).collect()
 }
 
-fn newer(latest: &str, current: &str) -> bool {
+pub fn newer(latest: &str, current: &str) -> bool {
     matches!((numbers(latest), numbers(current)), (Some(l), Some(c)) if l > c)
 }
 

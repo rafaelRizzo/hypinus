@@ -319,7 +319,7 @@ impl Render for Hypinu {
                 .xsmall()
                 .primary()
                 .label(format!("Baixar {version}"))
-                .tooltip("Há uma versão nova: feche o app e substitua o arquivo")
+                .tooltip("Há uma versão nova: baixe, feche o app e execute o arquivo")
                 .on_click(|_, _, cx| cx.open_url(&crate::update::download_url()));
             let layer = div()
                 .absolute()

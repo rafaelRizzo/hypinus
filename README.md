@@ -21,9 +21,11 @@ Em **Minha conta**, **Janela**, ligue **Minimizar ao fechar** para o X só minim
 
 Pegue o `Hypinus-windows-x64.exe` na [última Release](../../releases/latest) e execute. Ele não tem assinatura digital: no aviso do SmartScreen, use **Mais informações** e **Executar assim mesmo**. O arquivo `.sha256` ao lado serve para conferir o download.
 
+Na primeira execução o app se instala para o usuário em `%LOCALAPPDATA%\Programs\Hypinus`, cria atalhos no Menu Iniciar e na área de trabalho e abre a cópia instalada: o arquivo baixado pode ser apagado.
+
 Na tela de entrada, informe no campo **Servidor** o endereço `https://` da sua instalação. O último usado fica lembrado.
 
-Cada push na `main` publica uma versão `v0.1.N`, onde `N` é o número da execução no GitHub Actions. Pull requests só compilam o `.exe`, que fica anexado à execução. Quando há versão nova, o app mostra **Baixar** na barra de título: feche o app, substitua o `.exe` e abra de novo.
+Cada push na `main` publica uma versão `v0.1.N`, onde `N` é o número da execução no GitHub Actions. Pull requests só compilam o `.exe`, que fica anexado à execução. Quando há versão nova, o app mostra **Baixar** na barra de título: baixe, feche o app e execute o arquivo baixado, que atualiza a cópia instalada.
 
 ## Estrutura
 

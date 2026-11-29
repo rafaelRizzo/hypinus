@@ -5,6 +5,8 @@ mod actions;
 mod call;
 #[cfg(debug_assertions)]
 mod demo;
+#[cfg(windows)]
+mod install;
 mod media;
 mod net;
 mod notify;
@@ -468,6 +470,10 @@ fn on_enter<S: EventEmitter<InputEvent> + 'static>(
 }
 
 fn main() {
+    #[cfg(windows)]
+    if install::hand_over() {
+        return;
+    }
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
         .run(|cx| {
