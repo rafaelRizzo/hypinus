@@ -10,7 +10,7 @@ Pegue o `Hypinus-windows-x64.exe` na [última Release](../../releases/latest) e 
 
 Na tela de entrada, informe no campo **Servidor** o endereço `https://` da sua instalação. O último usado fica lembrado.
 
-Para publicar uma versão: `git tag v0.1.0` e `git push origin v0.1.0`.
+Cada push na `main` publica uma versão `v0.1.N`, onde `N` é o número da execução no GitHub Actions. Pull requests só compilam o `.exe`, que fica anexado à execução.
 
 ## Estrutura
 

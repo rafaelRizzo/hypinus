@@ -1,9 +1,10 @@
 name: release
 
-# Publishes the Windows app when a version tag is pushed: git tag v0.1.0; git push origin v0.1.0
+# Every commit on main publishes the Windows app. Pull requests only build it, as a run artifact.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  pull_request:
 
 permissions:
   contents: write
@@ -22,7 +23,15 @@ jobs:
           Copy-Item target/release/hypinu-client.exe Hypinus-windows-x64.exe
           $hash = (Get-FileHash Hypinus-windows-x64.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  Hypinus-windows-x64.exe" | Out-File Hypinus-windows-x64.exe.sha256 -Encoding ascii
+      - if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hypinus-windows-x64
+          path: Hypinus-windows-x64.exe*
+      # shortcut: the patch number is the run number, bump major.minor here by hand.
       - name: Publish
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME Hypinus-windows-x64.exe Hypinus-windows-x64.exe.sha256 --title "Hypinus $env:GITHUB_REF_NAME" --generate-notes --verify-tag
+          TAG: v0.1.${{ github.run_number }}
+        run: gh release create $env:TAG Hypinus-windows-x64.exe Hypinus-windows-x64.exe.sha256 --title "Hypinus $env:TAG" --generate-notes --target $env:GITHUB_SHA
