@@ -88,6 +88,11 @@ impl Drop for Call {
     }
 }
 
+/// Opening the audio of a room while another one closes it hangs the library for
+/// good: entering and leaving take turns.
+static DEVICE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+type Turn = Option<tokio::sync::MutexGuard<'static, ()>>;
+
 pub fn join(url: String, token: String, updates: UnboundedSender<Update>) -> Call {
     let (commands, received) = mpsc::unbounded_channel();
     let screens = Screens::default();
@@ -97,8 +102,12 @@ pub fn join(url: String, token: String, updates: UnboundedSender<Update>) -> Cal
             .worker_threads(2)
             .enable_all()
             .build();
+        // Outlives the session: the audio is released inside it.
+        let mut turn = None;
         let ended = match runtime {
-            Ok(runtime) => runtime.block_on(session(url, token, received, &updates, shared)),
+            Ok(runtime) => {
+                runtime.block_on(session(url, token, received, &updates, shared, &mut turn))
+            }
             Err(error) => Err(error.to_string()),
         };
         let _ = updates.unbounded_send(Update::Ended(ended.err()));
@@ -241,7 +250,9 @@ async fn session(
     mut commands: mpsc::UnboundedReceiver<Command>,
     updates: &UnboundedSender<Update>,
     screens: Screens,
+    turn: &mut Turn,
 ) -> Result<(), String> {
+    *turn = Some(DEVICE.lock().await);
     // Before connecting: the library then captures, plays and cancels echo itself.
     let audio = PlatformAudio::new().map_err(|e| failed("áudio indisponível")(&e))?;
     let devices = settings::load().devices;
@@ -275,11 +286,13 @@ async fn session(
     let mut sharing: Option<Sharing> = None;
     let mut watching: HashMap<TrackSid, tokio::task::JoinHandle<()>> = HashMap::new();
     tell(Update::Peers(peers(&room, &speaking, muted, false)));
+    // In: others may now enter or leave.
+    *turn = None;
 
-    loop {
+    let ended = loop {
         tokio::select! {
             command = commands.recv() => match command {
-                None | Some(Command::Leave) => break,
+                None | Some(Command::Leave) => break Ok(()),
                 Some(Command::Mute(mute)) => {
                     muted = mute;
                     if mute { microphone.mute() } else { microphone.unmute() }
@@ -312,9 +325,9 @@ async fn session(
                 }
             },
             event = events.recv() => match event {
-                None => return Err("a sala foi encerrada".into()),
+                None => break Err("a sala foi encerrada".into()),
                 Some(RoomEvent::Disconnected { reason }) => {
-                    return Err(format!("você saiu da sala ({reason:?})"));
+                    break Err(format!("você saiu da sala ({reason:?})"));
                 }
                 Some(RoomEvent::ActiveSpeakersChanged { speakers }) => {
                     speaking = speakers.iter().map(|p| p.identity().to_string()).collect();
@@ -351,14 +364,15 @@ async fn session(
             muted,
             sharing.is_some(),
         )));
-    }
+    };
 
+    *turn = Some(DEVICE.lock().await);
     stop_sharing(&room, &mut sharing).await;
     for task in watching.into_values() {
         task.abort();
     }
     let _ = room.close().await;
-    Ok(())
+    ended
 }
 
 /// Latest picture of each shared screen, by who shares it.
