@@ -1,6 +1,10 @@
 //! Preferences of this computer, kept in the user's configuration folder.
 
-use std::{collections::HashSet, fs, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    path::PathBuf,
+};
 
 use livekit::PlatformAudio;
 use protocol::Status;
@@ -39,7 +43,8 @@ pub struct Settings {
     pub download_dir: Option<PathBuf>,
     /// Asks where to save each file.
     pub ask_where: bool,
-    pub muted: Muted,
+    /// By server address: the identifiers repeat from one installation to another.
+    pub muted_per_server: HashMap<String, Muted>,
     pub status: Status,
     /// Widths of the side panels, in pixels.
     pub sidebar_width: f32,
@@ -48,6 +53,8 @@ pub struct Settings {
     pub members_open: bool,
     /// Address of the last server signed in to.
     pub server: Option<String>,
+    /// Every server with a saved session.
+    pub servers: Vec<String>,
     /// Light theme instead of the dark one.
     pub light: bool,
 }
@@ -59,12 +66,13 @@ impl Default for Settings {
             sounds: true,
             download_dir: None,
             ask_where: false,
-            muted: Muted::default(),
+            muted_per_server: HashMap::new(),
             status: Status::default(),
             sidebar_width: 300.,
             members_width: 240.,
             members_open: true,
             server: None,
+            servers: Vec::new(),
             light: false,
         }
     }

@@ -8,6 +8,8 @@ Estado: início do projeto. Servidor testado com PostgreSQL e Alarik; **o client
 
 Pegue o `Hypinus-windows-x64.exe` na [última Release](../../releases/latest) e execute. Ele não tem assinatura digital: no aviso do SmartScreen, use **Mais informações** e **Executar assim mesmo**. O arquivo `.sha256` ao lado serve para conferir o download.
 
+Na tela de entrada, informe no campo **Servidor** o endereço `https://` da sua instalação. O último usado fica lembrado.
+
 Para publicar uma versão: `git tag v0.1.0` e `git push origin v0.1.0`.
 
 ## Estrutura
@@ -74,7 +76,7 @@ No VS Code, `Ctrl+Shift+B` roda os dois. No app, `Ctrl+R` fecha e abre de novo, 
 
 Para abrir duas contas no mesmo computador, use `$env:HYPINU_PROFILE = "bob"` no segundo terminal.
 
-No cliente, use **Tenho um convite** para criar a conta com usuário, senha e convite. O endereço do servidor só é pedido quando o app não consegue conectar, e o último usado é lembrado. A primeira conta é a do Dono, que cria a org. Nos próximos acessos, deixe o convite vazio. O Administrador copia convites em **Configurar servidor**, no menu do nome da org.
+No cliente, use **Tenho um convite** para criar a conta com usuário, senha e convite. O campo **Servidor** recebe o endereço da instalação. Cada servidor em que você entra fica na lista da tela de entrada, com a própria sessão: o app reabre no último, e **Trocar de servidor** (em **Minha conta**) leva aos outros sem pedir senha. Um fica conectado por vez. A primeira conta é a do Dono, que cria a org. Nos próximos acessos, deixe o convite vazio. O Administrador copia convites em **Configurar servidor**, no menu do nome da org.
 
 ## Instalação em um servidor (Dokploy)
 

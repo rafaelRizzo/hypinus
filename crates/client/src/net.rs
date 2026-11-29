@@ -44,7 +44,7 @@ pub struct Api {
 }
 
 /// How every failure to reach the server starts.
-pub const NO_CONNECTION: &str = "sem conexão";
+const NO_CONNECTION: &str = "sem conexão";
 
 /// Accepts HTTPS anywhere and plain HTTP only on this machine, so that
 /// passwords never cross the network in clear text.
@@ -320,7 +320,12 @@ impl Api {
 
         sender.unbounded_send(Net::Connected)?;
         loop {
-            if let tungstenite::Message::Text(text) = socket.read()? {
+            let message = socket.read()?;
+            // The pings of the server make this notice that nobody listens anymore.
+            if sender.is_closed() {
+                return Ok(());
+            }
+            if let tungstenite::Message::Text(text) = message {
                 sender.unbounded_send(Net::Event(serde_json::from_str(&text)?))?;
             }
         }

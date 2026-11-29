@@ -104,6 +104,14 @@ impl Hypinu {
         let Ok(screen) = std::env::var("HYPINU_DEMO") else {
             return false;
         };
+        // The first screen, with servers already signed in to.
+        if screen == "servers" {
+            self.saved_servers = vec![
+                "https://chat.suaempresa.com.br".into(),
+                "https://chat.acme.com".into(),
+            ];
+            return true;
+        }
         // Dialogs need the window root, which only exists after this returns.
         if screen == "admin" {
             cx.defer_in(window, |this, window, cx| {

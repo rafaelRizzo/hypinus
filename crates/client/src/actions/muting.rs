@@ -62,8 +62,10 @@ impl Hypinu {
     fn change_muted(&mut self, cx: &mut Context<Self>, change: impl FnOnce(&mut Chat)) {
         let Some(chat) = &mut self.chat else { return };
         change(chat);
-        let muted = chat.muted.clone();
-        self.save_preference(cx, |saved| saved.muted = muted);
+        let (server, muted) = (chat.api.base().to_string(), chat.muted.clone());
+        self.save_preference(cx, |saved| {
+            saved.muted_per_server.insert(server, muted);
+        });
     }
 
     pub fn read_channel(&mut self, channel: i64, cx: &mut Context<Self>) {

@@ -312,7 +312,7 @@ impl Render for Hypinu {
             .chat
             .as_ref()
             .and_then(|chat| chat.server())
-            .map_or_else(|| "Hypinus".into(), |server| server.name.to_uppercase());
+            .map(|server| server.name.to_uppercase());
         let title_bar = TitleBar::new().child(
             div()
                 .flex_1()
@@ -321,7 +321,7 @@ impl Render for Hypinu {
                 .text_sm()
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(cx.theme().muted_foreground)
-                .child(title),
+                .children(title),
         );
         v_flex()
             .size_full()

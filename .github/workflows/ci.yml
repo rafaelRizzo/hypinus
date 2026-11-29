@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   server:
@@ -27,6 +28,8 @@ jobs:
 
   # shortcut: only Windows builds the client, add macOS and Linux (system libraries) next.
   client:
+    # Slow: not on pushes, only on pull requests or when started by hand.
+    if: github.event_name != 'push'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7

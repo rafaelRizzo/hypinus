@@ -12,6 +12,7 @@ pub mod outbox;
 mod paste;
 mod pins;
 mod profile;
+mod servers;
 pub mod status;
 mod topics;
 mod typing;

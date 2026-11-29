@@ -6,6 +6,7 @@ use gpui_kit::{
     component::{
         ActiveTheme,
         button::ButtonVariants,
+        h_flex,
         input::{Input, InputState},
         v_flex,
     },
@@ -13,7 +14,7 @@ use gpui_kit::{
     *,
 };
 
-use super::widgets::{Inactive, brand_mark, btn, spinner};
+use super::widgets::{Inactive, Warning, brand_mark, btn, spinner};
 use crate::Hypinu;
 
 fn field(label: &'static str, state: &Entity<InputState>) -> Div {
@@ -24,6 +25,40 @@ fn field(label: &'static str, state: &Entity<InputState>) -> Div {
 }
 
 impl Hypinu {
+    /// One click enters a server already signed in to.
+    fn saved_list(&self, cx: &mut Context<Self>) -> Div {
+        let rows = self.saved_servers.iter().enumerate().map(|(index, url)| {
+            let host = url.split_once("://").map_or(url.as_str(), |(_, host)| host);
+            let warning = Warning {
+                title: format!("Esquecer {host}?"),
+                detail: "Será preciso informar usuário e senha para entrar de novo.",
+                verb: "Esquecer",
+            };
+            let (open, forget) = (url.clone(), url.clone());
+            h_flex()
+                .gap_2()
+                .child(
+                    btn(("saved-server", index))
+                        .flex_1()
+                        .min_w_0()
+                        .label(host.to_string())
+                        .inactive(self.busy)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_server(open.clone(), window, cx)
+                        })),
+                )
+                .child(self.confirm_button(
+                    ("forget-server", index),
+                    "trash",
+                    "Esquecer servidor",
+                    warning,
+                    cx,
+                    move |this, _, cx| this.forget_server(&forget, cx),
+                ))
+        });
+        v_flex().gap_2().children(rows)
+    }
+
     pub fn login_view(&self, cx: &mut Context<Self>) -> Div {
         let register = self.register;
         let (title, subtitle, action) = if register {
@@ -71,14 +106,15 @@ impl Hypinu {
                     .child(subtitle),
             );
 
+        let saved = (!self.saved_servers.is_empty()).then(|| self.saved_list(cx));
+
         let form = v_flex()
             .gap_4()
             .p_6()
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
-            // Only asked for when the server cannot be reached.
-            .children(self.show_server.then(|| field("Endereço", &self.server)))
+            .child(field("Servidor", &self.server))
             .children(register.then(|| field("Convite", &self.invite)))
             .map(|form| {
                 let username = field("Usuário", &self.username);
@@ -129,6 +165,7 @@ impl Hypinu {
                     .max_w(px(340.))
                     .gap_5()
                     .child(heading)
+                    .children(saved)
                     .child(form)
                     .child(links),
             )

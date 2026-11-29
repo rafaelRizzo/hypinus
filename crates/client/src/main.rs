@@ -57,8 +57,8 @@ pub struct Hypinu {
     pub server_rules: Entity<TextareaState>,
     /// Invite code to join one more company or server.
     pub join_code: Entity<InputState>,
-    /// The server could not be reached: the login screen asks for its address.
-    pub show_server: bool,
+    /// Addresses with a saved session, offered on the first screen.
+    pub saved_servers: Vec<String>,
     /// What is looked for among the settings of the account.
     pub settings_search: Entity<InputState>,
     /// Section shown by the account dialog.
@@ -110,7 +110,12 @@ impl Hypinu {
         };
         let server = input(
             "https://chat.suaempresa.com.br",
-            "http://127.0.0.1:3333",
+            // Only development starts with an address: everyone else types their own.
+            if cfg!(debug_assertions) {
+                "http://127.0.0.1:3333"
+            } else {
+                ""
+            },
             false,
         );
         let username = input("ex.: ana.silva", "", false);
@@ -137,8 +142,8 @@ impl Hypinu {
         let channel_member = input("Adicionar ao canal (usuário)", "", false);
         let settings_search = input("Buscar configuração", "", false);
 
-        // The last server signed in to, even after signing out.
-        if let Some(address) = settings::load().server {
+        let preferences = settings::load();
+        if let Some(address) = preferences.server {
             server.update(cx, |field, cx| field.set_value(address, window, cx));
         }
 
@@ -263,6 +268,7 @@ impl Hypinu {
         // One place makes every notice of the conversation screens go away.
         cx.observe_self(Self::expire_notice).detach();
         Self {
+            saved_servers: preferences.servers,
             server,
             username,
             password,
@@ -283,7 +289,6 @@ impl Hypinu {
             join_code,
             server_description,
             server_rules,
-            show_server: false,
             settings_search,
             account_tab: 0,
             new_username,
@@ -345,10 +350,7 @@ impl Hypinu {
                 this.busy = false;
                 match result {
                     Ok(value) => done(this, value, window, cx),
-                    Err(error) => {
-                        this.show_server |= error.starts_with(net::NO_CONNECTION);
-                        this.notice = error.into();
-                    }
+                    Err(error) => this.notice = error.into(),
                 }
                 cx.notify();
             });
@@ -412,12 +414,7 @@ impl Hypinu {
             for field in [&this.password, &this.invite] {
                 field.update(cx, |field, cx| field.set_value("", window, cx));
             }
-            this.show_server = false;
-            let saved = api.saved();
-            session::save(&saved);
-            this.save_preference(cx, |preferences| {
-                preferences.server = Some(saved.url.to_string())
-            });
+            this.remember_server(&api, cx);
             this.start(api, member, cx);
             this.composer
                 .update(cx, |composer, cx| composer.focus(window, cx));
@@ -439,26 +436,12 @@ impl Hypinu {
         self.load_workspace(cx);
     }
 
-    /// Reopens the session of the previous run.
+    /// Reopens the server of the previous run.
     fn restore_session(&mut self, cx: &mut Context<Self>) {
-        let Some(saved) = session::load() else { return };
-        self.busy = true;
-        self.restoring = true;
-        let work = cx.background_spawn(async move { Api::resume(saved.url, saved.token) });
-        cx.spawn(async move |this, cx| {
-            let result = work.await;
-            let _ = this.update(cx, |this, cx| {
-                this.busy = false;
-                this.restoring = false;
-                match result {
-                    Ok((api, member)) => this.start(api, member, cx),
-                    // Kept for the next run: the server may only be unreachable.
-                    Err(error) => this.notice = error.into(),
-                }
-                cx.notify();
-            });
-        })
-        .detach();
+        let last = settings::load().server;
+        if let Some(url) = last.filter(|url| self.saved_servers.contains(url)) {
+            self.resume(url, cx);
+        }
     }
 }
 

@@ -91,7 +91,7 @@ impl Hypinu {
     fn sign_out(&mut self, cx: &mut Context<Self>) {
         let Some(chat) = self.chat.take() else { return };
         let api = chat.api.clone();
-        crate::session::forget();
+        self.drop_server(api.base(), cx);
         // Best effort: the local session is gone either way.
         cx.background_spawn(async move { api.post::<()>("logout", ()) })
             .detach();

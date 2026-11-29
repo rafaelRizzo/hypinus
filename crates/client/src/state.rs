@@ -156,6 +156,10 @@ pub struct Chat {
 
 impl Chat {
     pub fn new(api: Api, member: Member, events: Task<()>) -> Self {
+        let muted = settings::load()
+            .muted_per_server
+            .remove(api.base())
+            .unwrap_or_default();
         Self {
             api,
             member,
@@ -207,7 +211,7 @@ impl Chat {
             devices: settings::load().devices,
             sounds: settings::load().sounds,
             pins: Vec::new(),
-            muted: settings::load().muted,
+            muted,
             status: settings::load().status,
             statuses: HashMap::new(),
             mentioned: HashSet::new(),

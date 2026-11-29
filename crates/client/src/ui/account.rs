@@ -281,6 +281,11 @@ impl Hypinu {
                             .child(status_name(chat.status)),
                     ),
             );
+        let switch = btn("switch-server")
+            .w_full()
+            .icon(icon("arrow-left-right"))
+            .label("Trocar de servidor")
+            .on_click(cx.listener(|this, _, window, cx| this.switch_server(window, cx)));
         let sign_out = btn("sign-out")
             .danger()
             .w_full()
@@ -302,6 +307,7 @@ impl Hypinu {
             .child(caption("APLICATIVO"))
             .children(entries)
             .child(div().flex_1())
+            .child(switch)
             .child(sign_out)
     }
 
