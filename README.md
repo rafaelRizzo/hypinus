@@ -4,6 +4,12 @@ Chat de equipes open source, somente self-host. Cliente desktop em Rust com GPUI
 
 Estado: início do projeto. Servidor testado com PostgreSQL e Alarik; **o cliente ainda não foi revisado de ponta a ponta**. Há código para conversa, fórum e Kanban, anexos e mensagens de voz, reações, comunicados, webhooks e auditoria. Veja [TODO.md](TODO.md).
 
+## Baixar (Windows)
+
+Pegue o `Hypinus-windows-x64.exe` na [última Release](../../releases/latest) e execute. Ele não tem assinatura digital: no aviso do SmartScreen, use **Mais informações** e **Executar assim mesmo**. O arquivo `.sha256` ao lado serve para conferir o download.
+
+Para publicar uma versão: `git tag v0.1.0` e `git push origin v0.1.0`.
+
 ## Estrutura
 
 | Caminho | Conteúdo |

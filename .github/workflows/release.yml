@@ -1,0 +1,28 @@
+name: release
+
+# Publishes the Windows app when a version tag is pushed: git tag v0.1.0; git push origin v0.1.0
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p hypinu-client
+      # shortcut: loose unsigned .exe, add an installer and code signing when SmartScreen hurts.
+      - name: Package
+        run: |
+          Copy-Item target/release/hypinu-client.exe Hypinus-windows-x64.exe
+          $hash = (Get-FileHash Hypinus-windows-x64.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  Hypinus-windows-x64.exe" | Out-File Hypinus-windows-x64.exe.sha256 -Encoding ascii
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME Hypinus-windows-x64.exe Hypinus-windows-x64.exe.sha256 --title "Hypinus $env:GITHUB_REF_NAME" --generate-notes --verify-tag
