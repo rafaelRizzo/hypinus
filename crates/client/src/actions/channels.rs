@@ -3,13 +3,16 @@
 use gpui_kit::*;
 use protocol::*;
 
-use crate::Hypinu;
+use crate::{Hypinu, ui::Rule};
 
 impl Hypinu {
     pub fn create_channel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.channel_name.read(cx).value().trim().to_string();
         if name.is_empty() {
             return self.fail("informe o nome do canal", cx);
+        }
+        if Rule::ChannelName.problem(&name).is_some() {
+            return;
         }
         let Some(chat) = &self.chat else { return };
         let Some(server) = chat.server else {

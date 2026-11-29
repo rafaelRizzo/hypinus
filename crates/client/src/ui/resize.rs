@@ -1,7 +1,7 @@
 //! Side panels the member can widen: drag the edge, double click to go back to the
 //! default. The widths are remembered on this computer.
 
-use super::prelude::*;
+use super::{prelude::*, widgets::GAP};
 
 /// What is left for the conversation when a panel is dragged wide.
 const CONTENT_MIN: f32 = 360.;
@@ -62,14 +62,14 @@ impl Hypinu {
         let Some(chat) = &self.chat else { return };
         let (width, other) = match panel {
             Panel::Sidebar => (
-                x,
+                x - GAP,
                 if chat.members_open {
                     chat.members_width
                 } else {
                     0.
                 },
             ),
-            Panel::Members => (window - x, chat.sidebar_width),
+            Panel::Members => (window - x - GAP, chat.sidebar_width),
         };
         let (min, max) = panel.limits();
         let max = max.min(window - other - CONTENT_MIN).max(min);

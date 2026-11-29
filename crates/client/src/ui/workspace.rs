@@ -1,5 +1,6 @@
 //! Dialogs about companies, servers and who to talk to.
 
+use super::validate::Rule;
 use gpui_kit::component::switch::Switch;
 
 use super::{
@@ -11,7 +12,7 @@ use super::{
 impl Hypinu {
     pub fn open_new_company(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let body = Self::company_body;
-        self.open_form("Nova empresa", body, Self::company_footer, window, cx);
+        self.open_form("Nova org", body, Self::company_footer, window, cx);
     }
 
     pub fn open_join(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -46,12 +47,18 @@ impl Hypinu {
         v_flex()
             .gap_4()
             .pt_2()
-            .child(field("Nome", &self.company_name))
+            .child(self.checked(
+                Rule::Name,
+                field("Nome", &self.company_name),
+                &self.company_name,
+                cx,
+            ))
             .child(join)
     }
 
     fn company_footer(&self, _: &Chat, cx: &mut Context<Self>) -> Div {
-        self.form_footer("Criar empresa", Self::create_company, cx)
+        let blocked = self.problem(Rule::Name, &self.company_name, cx).is_some();
+        self.form_footer("Criar org", Self::create_company, blocked, cx)
     }
 
     fn join_body(&self, _: &Chat, _: &mut Context<Self>) -> Div {
@@ -59,7 +66,7 @@ impl Hypinu {
     }
 
     fn join_footer(&self, _: &Chat, cx: &mut Context<Self>) -> Div {
-        self.form_footer("Entrar", Self::join_with_code, cx)
+        self.form_footer("Entrar", Self::join_with_code, false, cx)
     }
 
     /// Everyone of the company, online first.
@@ -104,9 +111,7 @@ impl Hypinu {
             div()
                 .text_sm()
                 .text_color(cx.theme().muted_foreground)
-                .child(
-                    "Ninguém além de você nesta empresa. Copie um convite em Configurar servidor.",
-                )
+                .child("Ninguém além de você nesta org. Copie um convite em Configurar servidor.")
         });
         group("PESSOAS", cx).children(rows).children(empty)
     }

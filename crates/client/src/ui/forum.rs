@@ -1,5 +1,7 @@
 //! Forum list, the header of an open topic and tag management.
 
+use super::validate::Rule;
+use super::widgets::glow;
 use super::{
     dialog::field,
     prelude::*,
@@ -90,7 +92,9 @@ impl Hypinu {
                         .text_color(tag_color(color))
                         .tooltip(color)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            let Some(name) = this.label(cx) else { return };
+                            let Some(name) = this.label(Rule::Tag, cx) else {
+                                return;
+                            };
                             let tag = NewTag {
                                 name,
                                 color: color.into(),
@@ -254,7 +258,13 @@ impl Hypinu {
                 .primary()
                 .icon(icon("check"))
                 .label("Salvar")
-                .inactive(self.busy)
+                .inactive(
+                    self.busy
+                        || self.problem(Rule::Title, &self.edit_title, cx).is_some()
+                        || self
+                            .problem(Rule::Description, &self.edit_description, cx)
+                            .is_some(),
+                )
                 .on_click(cx.listener(|this, _, window, cx| this.save_topic_fields(window, cx)));
             let cancel =
                 btn("cancel-topic")
@@ -265,8 +275,18 @@ impl Hypinu {
                     }));
             v_flex()
                 .gap_3()
-                .child(field("Título", &self.edit_title))
-                .child(field("Descrição", &self.edit_description))
+                .child(self.checked(
+                    Rule::Title,
+                    field("Título", &self.edit_title),
+                    &self.edit_title,
+                    cx,
+                ))
+                .child(self.checked(
+                    Rule::Description,
+                    field("Descrição", &self.edit_description),
+                    &self.edit_description,
+                    cx,
+                ))
                 .child(h_flex().gap_2().child(save).child(cancel))
         } else {
             let description = if topic.description.is_empty() {
@@ -323,23 +343,27 @@ impl Hypinu {
     }
 
     pub fn new_item_row(&self, button: &'static str, cx: &mut Context<Self>) -> Div {
-        h_flex()
+        let row = h_flex()
             .gap_2()
             .child(
-                div().flex_1().child(
+                div().flex_1().child(glow(
+                    &self.item_title,
                     Input::new(&self.item_title)
                         .prefix(icon("plus").size_4())
                         .aria_label("Título do novo item"),
-                ),
+                )),
             )
             .child(
                 btn("new-item")
                     .primary()
                     .label(button)
                     .when(self.busy, |button| button.child(spinner()))
-                    .inactive(self.busy)
+                    .inactive(
+                        self.busy || self.problem(Rule::Title, &self.item_title, cx).is_some(),
+                    )
                     .on_click(cx.listener(|this, _, window, cx| this.create_topic(window, cx))),
-            )
+            );
+        self.checked(Rule::Title, row, &self.item_title, cx)
     }
 
     /// One topic of the list: the whole card opens it.
@@ -435,10 +459,14 @@ impl Hypinu {
             .gap_3()
             .child(self.new_item_row("Criar tópico", cx))
             .children((chat.is_admin() && chat.admin_open).then(|| {
-                h_flex()
+                let row = h_flex()
                     .gap_2()
-                    .child(Input::new(&self.label_name).aria_label("Nome da tag"))
-                    .child(self.tag_creator(cx))
+                    .child(glow(
+                        &self.label_name,
+                        Input::new(&self.label_name).aria_label("Nome da tag"),
+                    ))
+                    .child(self.tag_creator(cx));
+                self.checked(Rule::Tag, row, &self.label_name, cx)
             }))
             .children(empty)
             .children(list)

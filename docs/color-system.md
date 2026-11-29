@@ -6,7 +6,8 @@ Use sempre o token (`cx.theme().x`), nunca o hex direto na tela.
 
 | Token | Escuro | Claro | Para quê |
 |---|---|---|---|
-| `background`, `title_bar`, `sidebar` | `#0A0A0A` | `#FFFFFF` | Fundo |
+| `background`, `title_bar` | `#0A0A0A` | `#FFFFFF` | Fundo |
+| `sidebar` | `#111111` | `#FAFAFA` | Painéis soltos (canais, membros) |
 | `foreground`, `popover_foreground`, `caret` | `#F5F5F5` | `#171717` | Texto |
 | `border`, `input` | `#262626` | `#E5E5E5` | Linhas e bordas |
 | `muted` | `#171717` | `#F5F5F5` | Cards, blocos, faixas de diálogo |

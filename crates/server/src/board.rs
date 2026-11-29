@@ -56,7 +56,7 @@ pub async fn create_topic(
 ) -> Result<Json<i64>> {
     access::channel(&app.db, channel_id, member.id).await?;
     let title = req.title.trim();
-    if !valid_text(title, 120) {
+    if !valid_text(title, MAX_TITLE_CHARS) {
         return Err(INVALID_NAME);
     }
     // A forum topic has no column, a Kanban card needs one of its channel.
@@ -89,7 +89,7 @@ pub async fn edit_topic(
 ) -> Result<Json<()>> {
     let (channel, role) = access::topic(&app.db, id, member.id).await?;
     let title = req.title.trim();
-    if !valid_text(title, 120)
+    if !valid_text(title, MAX_TITLE_CHARS)
         || req.description.chars().count() > MAX_MESSAGE_CHARS
         || req.description.contains('\0')
     {
@@ -194,7 +194,7 @@ pub async fn create_column(
     access::channel(&app.db, channel_id, member.id)
         .await?
         .require_admin()?;
-    if !valid_text(req.name.trim(), 40) {
+    if !valid_text(req.name.trim(), MAX_NAME_CHARS) {
         return Err(INVALID_NAME);
     }
     let created = sqlx::query(
@@ -233,7 +233,7 @@ pub async fn rename_column(
     Json(req): Json<NewColumn>,
 ) -> Result<Json<()>> {
     let channel = column(&app, id, member.id).await?;
-    if !valid_text(req.name.trim(), 40) {
+    if !valid_text(req.name.trim(), MAX_NAME_CHARS) {
         return Err(INVALID_NAME);
     }
     sqlx::query("UPDATE board_columns SET name = $2 WHERE id = $1")
@@ -278,7 +278,7 @@ pub async fn create_tag(
     access::company(&app.db, company, member.id)
         .await?
         .require_admin()?;
-    if !valid_text(req.name.trim(), 24) || !TAG_COLORS.contains(&req.color.as_str()) {
+    if !valid_text(req.name.trim(), MAX_TAG_CHARS) || !TAG_COLORS.contains(&req.color.as_str()) {
         return Err(INVALID_NAME);
     }
     sqlx::query(
@@ -313,7 +313,7 @@ pub async fn rename_tag(
     Json(req): Json<Rename>,
 ) -> Result<Json<()>> {
     let role = tag(&app, id, member.id).await?;
-    if !valid_text(req.name.trim(), 24) {
+    if !valid_text(req.name.trim(), MAX_TAG_CHARS) {
         return Err(INVALID_NAME);
     }
     let renamed = sqlx::query(

@@ -1,12 +1,16 @@
 //! The one dialog of the app: title and footer stay put, the middle scrolls.
 
+use super::widgets::glow;
 use std::cell::OnceCell;
 
 use gpui_kit::component::{WindowExt, dialog::DialogEntrance, menu::PopupMenu};
 
+use gpui_kit::component::input::Textarea;
+
 use super::{
     motion::{dialog_body_height, elastic_offset},
     prelude::*,
+    validate::Rule,
     widgets::spinner,
 };
 
@@ -43,6 +47,7 @@ impl Hypinu {
         &self,
         label: &'static str,
         run: fn(&mut Self, &mut Window, &mut Context<Self>),
+        blocked: bool,
         cx: &mut Context<Self>,
     ) -> Div {
         h_flex()
@@ -60,7 +65,7 @@ impl Hypinu {
                     .primary()
                     .label(label)
                     .when(self.busy, |button| button.child(spinner()))
-                    .inactive(self.busy)
+                    .inactive(self.busy || blocked)
                     .on_click(cx.listener(move |this, _, window, cx| run(this, window, cx))),
             )
     }
@@ -155,7 +160,48 @@ pub fn field(label: &'static str, state: &Entity<InputState>) -> Div {
     v_flex()
         .gap_1()
         .child(field_label(label))
-        .child(Input::new(state).aria_label(label))
+        .child(glow(state, Input::new(state).aria_label(label)))
+}
+
+/// Description and rules of a server, in the dialogs that create and configure it.
+impl Hypinu {
+    pub fn about_fields(&self, cx: &App) -> Div {
+        let description = field("Descrição (opcional)", &self.server_description);
+        let rules = v_flex()
+            .gap_1()
+            .child(field_label("Regras (opcional)"))
+            .child(glow(
+                &self.server_rules,
+                Textarea::new(&self.server_rules).aria_label("Regras"),
+            ));
+        v_flex()
+            .gap_4()
+            .child(self.checked(Rule::About, description, &self.server_description, cx))
+            .child(self.under(Rule::Rules, rules, &self.server_rules.read(cx).value(), cx))
+    }
+
+    /// Whether description or rules would be refused.
+    pub fn about_refused(&self, cx: &App) -> bool {
+        self.problem(Rule::About, &self.server_description, cx)
+            .is_some()
+            || Rule::Rules
+                .problem(&self.server_rules.read(cx).value())
+                .is_some()
+    }
+
+    /// Fills both fields, with what a server has or with nothing.
+    pub fn fill_about(
+        &mut self,
+        description: String,
+        rules: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.server_description
+            .update(cx, |field, cx| field.set_value(description, window, cx));
+        self.server_rules
+            .update(cx, |field, cx| field.set_value(rules, window, cx));
+    }
 }
 
 /// A field that opens a list: the value on the left, the arrow on the right. Its menu

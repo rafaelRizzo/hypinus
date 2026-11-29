@@ -17,7 +17,7 @@ use crate::{
 
 fn name(raw: &str) -> Result<&str> {
     let name = raw.trim();
-    if valid_text(name, 40) {
+    if valid_text(name, MAX_NAME_CHARS) {
         Ok(name)
     } else {
         Err(Error(StatusCode::BAD_REQUEST, "nome vazio ou longo demais"))
@@ -29,7 +29,8 @@ pub async fn list(State(app): State<App>, Auth(member): Auth) -> Result<Json<Vec
     let json: String = sqlx::query_scalar(
         "SELECT COALESCE(json_agg(json_build_object(
             'id', c.id, 'name', c.name, 'is_admin', cm.is_admin,
-            'servers', (SELECT COALESCE(json_agg(json_build_object('id', s.id, 'name', s.name, 'icon', s.icon_key)
+            'servers', (SELECT COALESCE(json_agg(json_build_object('id', s.id, 'name', s.name, 'icon', s.icon_key,
+                                                 'description', s.description, 'rules', s.rules)
                                                  ORDER BY s.id), '[]')
                         FROM servers s JOIN server_members sm ON sm.server_id = s.id
                         WHERE s.company_id = c.id AND sm.member_id = $1 AND s.archived_at IS NULL))
@@ -97,7 +98,7 @@ pub async fn create(
     .await?
     .ok_or(Error(
         StatusCode::CONFLICT,
-        "já existe uma empresa com esse nome",
+        "já existe uma org com esse nome",
     ))?;
     let server = new_server(&mut tx, id, "Geral").await?;
     let invite = if req.join {
@@ -153,10 +154,7 @@ pub async fn redeem(tx: &mut PgConnection, invite: &str, member: i64) -> Result<
     .fetch_optional(&mut *tx)
     .await?;
     if disabled == Some(true) {
-        return Err(Error(
-            StatusCode::FORBIDDEN,
-            "acesso desativado nesta empresa",
-        ));
+        return Err(Error(StatusCode::FORBIDDEN, "acesso desativado nesta org"));
     }
     if let Some(server) = server {
         join_server(tx, server, member).await?;
@@ -285,6 +283,44 @@ pub async fn rename_server(
     Ok(Json(()))
 }
 
+pub async fn describe_server(
+    State(app): State<App>,
+    Auth(member): Auth,
+    Path(server): Path<i64>,
+    Json(req): Json<ServerAbout>,
+) -> Result<Json<()>> {
+    let role = access::server(&app.db, server, member.id)
+        .await?
+        .require_admin()?;
+    let (description, rules) = (req.description.trim(), req.rules.trim());
+    if !valid_optional(description, MAX_DESCRIPTION_CHARS)
+        || !valid_optional(rules, MAX_MESSAGE_CHARS)
+    {
+        return Err(Error(
+            StatusCode::BAD_REQUEST,
+            "descrição ou regras longas demais",
+        ));
+    }
+    sqlx::query("UPDATE servers SET description = $2, rules = $3 WHERE id = $1")
+        .bind(server)
+        .bind(description)
+        .bind(rules)
+        .execute(&app.db)
+        .await?;
+    let name = server_name(&app.db, server).await?;
+    audit(
+        &app.db,
+        Some(role.company_id),
+        &member.username,
+        "server_described",
+        &name,
+    )
+    .await?;
+    app.publish_company(role.company_id, Event::ChannelsChanged)
+        .await?;
+    Ok(Json(()))
+}
+
 /// Hides the server and its channels. Messages are kept and the name becomes free.
 pub async fn archive_server(
     State(app): State<App>,
@@ -361,7 +397,7 @@ pub async fn add_server_member(
     if added == 0 {
         return Err(Error(
             StatusCode::NOT_FOUND,
-            "membro não encontrado na empresa ou já no servidor",
+            "membro não encontrado na org ou já no servidor",
         ));
     }
     let detail = format!("{username} em {}", server_name(&app.db, server).await?);

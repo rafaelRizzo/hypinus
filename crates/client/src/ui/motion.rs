@@ -1,6 +1,7 @@
 //! Entrances. Screens fade in and rise. GPUI cannot scale a whole element, so
 //! dialogs, instead of zooming, rise, overshoot a little and settle.
 
+use gpui_kit::component::ActiveTheme;
 use std::{
     cell::OnceCell,
     time::{Duration, Instant},
@@ -37,6 +38,9 @@ pub fn appear(id: impl Into<ElementId>, screen: Div, cx: &App) -> AnyElement {
     })
 }
 
+/// How far past what it marks a ring starts. Whatever clips around it leaves this room.
+pub const SETTLE_SPREAD: f32 = 5.;
+
 /// A selection ring, closing in on what it marks. `ring` is absolute.
 pub fn settle(id: impl Into<ElementId>, ring: Div, cx: &App) -> AnyElement {
     // Over the border of the slot, which absolute positions start inside of.
@@ -45,7 +49,24 @@ pub fn settle(id: impl Into<ElementId>, ring: Div, cx: &App) -> AnyElement {
         ring.top(out).left(out).right(out).bottom(out)
     }
     entrance(id, around(ring, 0.), cx, |ring, delta| {
-        around(ring, 5. * (1. - delta)).opacity(delta)
+        around(ring, SETTLE_SPREAD * (1. - delta)).opacity(delta)
+    })
+}
+
+/// The ring of a focused field, closing in on its edge.
+pub fn focus_ring(id: impl Into<ElementId>, cx: &App) -> AnyElement {
+    fn around(ring: Div, spread: f32) -> Div {
+        let out = px(-2. - spread);
+        ring.top(out).left(out).right(out).bottom(out)
+    }
+    let theme = cx.theme();
+    let ring = div()
+        .absolute()
+        .border_2()
+        .rounded(theme.radius + px(2.))
+        .border_color(theme.ring.opacity(0.5));
+    entrance(id, around(ring, 0.), cx, |ring, delta| {
+        around(ring, 3. * (1. - delta)).opacity(delta)
     })
 }
 

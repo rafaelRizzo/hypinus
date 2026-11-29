@@ -1,5 +1,7 @@
 //! Creating a channel: kind, name and visibility, with the decision in the footer.
 
+use super::validate::Rule;
+use super::widgets::glow;
 use gpui_kit::component::{
     WindowExt,
     menu::{DropdownMenu, PopupMenu, PopupMenuItem},
@@ -128,6 +130,7 @@ impl Hypinu {
             dm: false,
             unread: 0,
             user_limit: None,
+            slow_seconds: 0,
         });
         let private = h_flex()
             .gap_3()
@@ -170,9 +173,17 @@ impl Hypinu {
             )
             .child(
                 v_flex().gap_1().child(field_label("Nome do canal")).child(
-                    Input::new(&self.channel_name)
-                        .prefix(preview.size_4())
-                        .aria_label("Nome do canal"),
+                    self.checked(
+                        Rule::ChannelName,
+                        glow(
+                            &self.channel_name,
+                            Input::new(&self.channel_name)
+                                .prefix(preview.size_4())
+                                .aria_label("Nome do canal"),
+                        ),
+                        &self.channel_name,
+                        cx,
+                    ),
                 ),
             )
             .child(private)
@@ -223,6 +234,9 @@ impl Hypinu {
 
     fn new_channel_footer(&self, _: &Chat, cx: &mut Context<Self>) -> Div {
         let unnamed = self.channel_name.read(cx).value().trim().is_empty();
+        let refused = self
+            .problem(Rule::ChannelName, &self.channel_name, cx)
+            .is_some();
         h_flex()
             .w_full()
             .gap_2()
@@ -238,7 +252,7 @@ impl Hypinu {
                     .primary()
                     .label("Criar canal")
                     .when(self.busy, |button| button.child(super::widgets::spinner()))
-                    .inactive(self.busy || unnamed)
+                    .inactive(self.busy || unnamed || refused)
                     .on_click(cx.listener(|this, _, window, cx| this.create_channel(window, cx))),
             )
     }

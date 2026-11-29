@@ -15,11 +15,11 @@ Em 2026-11-28 passaram: `cargo test -- --include-ignored` (PostgreSQL e Alarik r
 
 - [x] Convite, registro, login, logout e bloqueio após 5 senhas erradas
 - [x] Mensagens em tempo real, resposta com citação e salto, reações, emojis
-- [x] Confirmação de leitura em canais de conversa
+- [x] Confirmação de leitura no servidor (a tela não mostra mais, a pedido)
 - [x] Anexos (imagem, vídeo, arquivo) e mensagens de voz, via Alarik
 - [x] Canais de conversa, fórum e Kanban, criados pelo Administrador
 - [x] Tópicos, cartões com responsável, colunas editáveis, arrastar e soltar
-- [x] Tags da empresa em tópicos e cartões
+- [x] Tags da org em tópicos e cartões
 - [x] Comunicados com "Li e entendi"
 - [x] Webhooks de entrada
 - [x] Log de auditoria exportável em CSV
@@ -41,8 +41,8 @@ Em 2026-11-28 passaram: `cargo test -- --include-ignored` (PostgreSQL e Alarik r
 - [x] Limpeza de anexos enviados e nunca usados
 - [x] Limite por minuto em webhooks e envios de anexo (no servidor, não no proxy)
 - [x] Versão da imagem do Alarik fixada por digest
-- [x] Várias empresas na mesma instalação, com servidores por empresa (ADR 0012)
-- [x] Sidebar B: seletor de empresa, trilho de servidores, canais e perfil
+- [x] Várias orgs na mesma instalação, com servidores por org (ADR 0012)
+- [x] Sidebar B: seletor de org, trilho de servidores, canais e perfil
 - [x] Mensagem apagada some da tela, confirmação ao sair, skeletons e spinners
 - [x] Enter nos formulários, entrada elástica dos diálogos, tooltips
 - [x] Um diálogo por assunto, tipos de canal explicados, menu no botão direito do servidor

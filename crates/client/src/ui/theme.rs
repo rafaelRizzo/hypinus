@@ -13,6 +13,8 @@ struct Palette {
     background: u32,
     text: u32,
     line: u32,
+    /// Floating panels of the main screen, a step above the background.
+    panel: u32,
     /// Cards, blocks and the bands of dialogs.
     surface: u32,
     dim: u32,
@@ -33,6 +35,7 @@ struct Palette {
 
 const DARK: Palette = Palette {
     background: 0x0A0A0A,
+    panel: 0x111111,
     text: 0xF5F5F5,
     line: 0x262626,
     surface: 0x171717,
@@ -52,6 +55,7 @@ const DARK: Palette = Palette {
 
 const LIGHT: Palette = Palette {
     background: 0xFFFFFF,
+    panel: 0xFAFAFA,
     text: 0x171717,
     line: 0xE5E5E5,
     surface: 0xF5F5F5,
@@ -107,6 +111,8 @@ pub fn apply(cx: &mut App) {
         theme.popover_foreground = text;
         theme.caret = text;
         theme.ring = color(palette.ring);
+        // `widgets::glow` draws the ring, animated.
+        theme.focus_ring = false;
 
         theme.primary = primary;
         theme.primary_hover = primary_hover;
@@ -127,7 +133,7 @@ pub fn apply(cx: &mut App) {
         theme.title_bar = background;
         theme.title_bar_border = line;
 
-        theme.sidebar = background;
+        theme.sidebar = color(palette.panel);
         theme.sidebar_foreground = color(palette.sidebar_text);
         theme.sidebar_border = line;
 

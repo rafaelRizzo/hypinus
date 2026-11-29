@@ -24,12 +24,14 @@ mod sending;
 mod sidebar;
 mod splash;
 pub mod theme;
+mod validate;
 mod viewer;
 mod voice;
 mod widgets;
 mod workspace;
 
 pub use room::ShareChoice;
+pub use validate::Rule;
 pub use widgets::Warning;
 pub use widgets::set_pictures;
 
@@ -55,7 +57,8 @@ mod prelude {
 use motion::{appear, fade_in};
 use prelude::*;
 use resize::ResizeDrag;
-use widgets::HEADER_HEIGHT;
+use widgets::glow;
+use widgets::{GAP, HEADER_HEIGHT, panel};
 
 impl Hypinu {
     /// Virtualized: rows are built only when they scroll into view.
@@ -110,12 +113,12 @@ impl Hypinu {
         });
         let messages = channel.filter(|c| c.kind == ChannelKind::Chat);
         let search = messages.map(|_| {
-            div().w(px(200.)).child(
+            div().w(px(200.)).child(glow(
+                &self.channel_search,
                 Input::new(&self.channel_search)
-                    .small()
                     .prefix(icon("search").size_3p5())
                     .aria_label("Buscar nesta conversa"),
-            )
+            ))
         });
         let pins = messages.map(|_| {
             icon_button("pins", "pin", "Mensagens fixadas")
@@ -195,7 +198,7 @@ impl Hypinu {
             let text = if chat.server.is_some() {
                 "Nenhum canal neste servidor."
             } else {
-                "Você ainda não está em nenhum servidor desta empresa."
+                "Você ainda não está em nenhum servidor desta org."
             };
             return content.child(empty_state(text, cx)).children(notice);
         }
@@ -221,7 +224,8 @@ impl Hypinu {
                 .child(appear(place("messages"), self.messages(chat, cx), cx))
                 .children(newest)
                 .children(notice)
-                .child(self.composer_area(chat, cx));
+                // The room above is where "is writing" shows up.
+                .child(self.composer_area(chat, cx).mt_3());
         }
         if chat.kind() == ChannelKind::Voice {
             return content
@@ -251,31 +255,27 @@ impl Hypinu {
             .call
             .as_ref()
             .is_some_and(|c| c.theater && c.channel == chat.current);
+        let content = self.content(chat, window, cx);
+        let main = panel(cx)
+            .flex_1()
+            .min_w_0()
+            .bg(cx.theme().background)
+            .child(self.header(chat, cx))
+            .child(content);
+        let members = chat
+            .members_open
+            .then(|| self.members_panel(chat, cx))
+            .flatten()
+            .filter(|_| !theater)
+            .map(|members| appear("members-panel", members, cx));
         h_flex()
             .size_full()
+            .items_stretch()
+            .p(px(GAP))
+            .gap(px(GAP))
             .children((!theater).then(|| self.sidebar(chat, cx)))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .h_full()
-                    .min_w_0()
-                    .child(self.header(chat, cx))
-                    .child({
-                        let content = self.content(chat, window, cx);
-                        let members = chat
-                            .members_open
-                            .then(|| self.members_panel(chat, cx))
-                            .flatten()
-                            .filter(|_| !theater)
-                            .map(|panel| appear("members-panel", panel, cx));
-                        h_flex()
-                            .flex_1()
-                            .min_h_0()
-                            .items_stretch()
-                            .child(v_flex().flex_1().min_w_0().h_full().child(content))
-                            .children(members)
-                    }),
-            )
+            .child(main)
+            .children(members)
     }
 }
 

@@ -1,6 +1,8 @@
 //! "Minha conta": sections on the left, their settings on the right and a search that
 //! looks through all of them.
 
+use super::validate::Rule;
+use super::widgets::glow;
 use std::cell::OnceCell;
 
 use gpui_kit::component::{
@@ -113,11 +115,12 @@ impl Hypinu {
             .border_color(cx.theme().border)
             .child(div().flex_1().child("Minha conta"))
             .child(
-                div().w(px(CONTROL_WIDTH)).child(
+                div().w(px(CONTROL_WIDTH)).child(glow(
+                    &self.settings_search,
                     Input::new(&self.settings_search)
                         .prefix(icon("search").size_4())
                         .aria_label("Buscar configuração"),
-                ),
+                )),
             )
     }
 
@@ -305,7 +308,11 @@ impl Hypinu {
     /// Every setting there is: the sidebar and the search pick from these.
     fn account_settings(&self, chat: &Chat, cx: &mut Context<Self>) -> Vec<Setting> {
         let saved = settings::load();
-        let field = |state| div().w(px(CONTROL_WIDTH)).child(Input::new(state));
+        let field = |state: &Entity<InputState>| {
+            div()
+                .w(px(CONTROL_WIDTH))
+                .child(glow(state, Input::new(state)))
+        };
 
         let change = self
             .action(
@@ -380,8 +387,14 @@ impl Hypinu {
         let name = h_flex()
             .w(px(CONTROL_WIDTH))
             .gap_2()
-            .child(div().flex_1().child(Input::new(&self.new_username)))
+            .child(
+                div()
+                    .flex_1()
+                    .child(glow(&self.new_username, Input::new(&self.new_username))),
+            )
             .child(self.action("rename-me", "check", "Salvar", cx, Self::rename_me));
+
+        let name = self.checked(Rule::Username, name, &self.new_username, cx);
 
         vec![
             Setting::new(
@@ -401,7 +414,12 @@ impl Hypinu {
                 PASSWORD,
                 "Nova senha",
                 "A que passa a valer",
-                field(&self.new_password),
+                self.checked(
+                    Rule::Password,
+                    field(&self.new_password),
+                    &self.new_password,
+                    cx,
+                ),
             ),
             Setting::new(PASSWORD, "Trocar senha", "Aplica a nova senha", change),
             Setting::new(

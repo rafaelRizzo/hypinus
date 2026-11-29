@@ -90,6 +90,7 @@ fn router(db: PgPool, storage: Option<files::Storage>, livekit: Option<calls::Li
             "/api/servers/{id}",
             put(companies::rename_server).delete(companies::archive_server),
         )
+        .route("/api/servers/{id}/about", put(companies::describe_server))
         .route("/api/servers/{id}/invites", post(companies::invite))
         .route(
             "/api/servers/{id}/icon",
@@ -107,6 +108,7 @@ fn router(db: PgPool, storage: Option<files::Storage>, livekit: Option<calls::Li
             "/api/channels/{id}",
             put(channels::rename).delete(channels::archive),
         )
+        .route("/api/channels/{id}/slow", put(channels::slow))
         .route("/api/channels/{id}/members", get(channels::members))
         .route(
             "/api/channels/{id}/members/{username}",
@@ -118,6 +120,7 @@ fn router(db: PgPool, storage: Option<files::Storage>, livekit: Option<calls::Li
             "/api/channels/{id}/messages",
             get(chat::history).post(chat::send),
         )
+        .route("/api/channels/{id}/typing", post(chat::typing))
         .route("/api/channels/{id}/read", post(chat::mark_read))
         .route("/api/messages/{id}", put(chat::edit).delete(chat::remove))
         .route("/api/messages/{id}/reactions", post(chat::react))

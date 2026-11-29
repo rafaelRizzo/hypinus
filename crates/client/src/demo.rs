@@ -19,6 +19,7 @@ fn channel(id: i64, name: &str, kind: ChannelKind, private: bool, unread: u32) -
         dm: false,
         unread,
         user_limit: (kind == ChannelKind::Voice).then_some(5),
+        slow_seconds: 0,
     }
 }
 
@@ -142,6 +143,10 @@ impl Hypinu {
             });
         } else if screen == "account" {
             cx.defer_in(window, |this, window, cx| this.open_account(window, cx));
+        } else if screen == "about" {
+            cx.defer_in(window, |this, window, cx| {
+                this.open_panel("Sobre o servidor", Hypinu::about_body, window, cx)
+            });
         }
         let channels = vec![
             channel(1, "geral", ChannelKind::Chat, false, 0),
@@ -166,6 +171,16 @@ impl Hypinu {
             id,
             name: name.into(),
             icon: None,
+            description: if id == 1 {
+                "Assuntos de todo mundo".into()
+            } else {
+                String::new()
+            },
+            rules: if id == 1 {
+                "- Seja gentil\n- **Sem** spam".into()
+            } else {
+                String::new()
+            },
         };
         let company = |id, name: &str, servers| Company {
             id,
@@ -181,6 +196,10 @@ impl Hypinu {
         chat.channels = channels;
         chat.loading.workspace = false;
         chat.admin_open = screen == "admin";
+        if screen == "typing" {
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            chat.typing.insert((1, None, "bruno".into()), until);
+        }
         chat.current = match screen.as_str() {
             "kanban" | "topic" => 3,
             "forum" => 4,
@@ -196,7 +215,6 @@ impl Hypinu {
         chat.members = chat.people.clone();
         chat.roles.owners = vec!["ana".into()];
         chat.roles.admins = vec!["bruno".into()];
-        chat.member_count = 3;
         // Nothing to report to a server that is not there.
         chat.read_sent = i64::MAX;
         chat.has_older = Some(false);
@@ -238,7 +256,6 @@ impl Hypinu {
             (item.channel_id, item.topic_id) = (chat.current, chat.topic);
             chat.insert(item);
         }
-        chat.reads.insert("bruno".into(), 5);
         chat.rooms.insert(7, vec!["bruno".into(), "carla".into()]);
         if screen == "room" || screen == "incall" {
             chat.current = 7;

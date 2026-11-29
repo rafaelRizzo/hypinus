@@ -46,27 +46,6 @@ fn continues(previous: &Message, message: &Message) -> bool {
         && day_of(previous) == day_of(message)
 }
 
-/// Status of one of my messages, from the read marks of the other members.
-fn receipt<'a>(
-    message_id: i64,
-    me: &str,
-    reads: impl Iterator<Item = (&'a String, &'a i64)>,
-    member_count: i64,
-) -> Option<String> {
-    let total = member_count - 1;
-    if total < 1 {
-        return None;
-    }
-    let readers = reads
-        .filter(|(name, last)| name.as_str() != me && **last >= message_id)
-        .count() as i64;
-    Some(match readers {
-        0 => "Enviada".into(),
-        n if n >= total => "Lida por todos".into(),
-        n => format!("Lida por {n} de {total}"),
-    })
-}
-
 fn file_icon(mime: &str) -> &'static str {
     match mime.split_once('/') {
         Some(("image", _)) => "file-image",
@@ -465,11 +444,6 @@ impl Hypinu {
                 }))
         });
 
-        // Read marks exist only in chat channels.
-        let status = (!unsent && !message.bot && message.author == me && chat.topic.is_none())
-            .then(|| receipt(id, me, chat.reads.iter(), chat.member_count))
-            .flatten();
-
         let body = (!message.body.is_empty()).then(|| rich_text(id, &message.body, cx));
         let uploading = outgoing.and_then(|o| self.outgoing_files(o, cx));
         let failure = outgoing.and_then(|o| self.outgoing_failure(o, cx));
@@ -503,22 +477,7 @@ impl Hypinu {
                         (!reactions.is_empty())
                             .then(|| h_flex().gap_1().flex_wrap().children(reactions)),
                     )
-                    .children(picker)
-                    .children(status.map(|text| {
-                        // One tick while only sent, two once someone read it.
-                        let tick = if text == "Enviada" {
-                            "check"
-                        } else {
-                            "check-check"
-                        };
-                        h_flex()
-                            .gap_1()
-                            .items_center()
-                            .text_xs()
-                            .text_color(muted)
-                            .child(icon(tick).size_3())
-                            .child(text)
-                    })),
+                    .children(picker),
             )
             .children((!unsent).then_some(floating))
     }
@@ -568,9 +527,8 @@ impl Hypinu {
 }
 #[cfg(test)]
 mod tests {
-    use super::{day_label, receipt};
+    use super::day_label;
     use chrono::NaiveDate;
-    use std::collections::HashMap;
 
     #[test]
     fn days() {
@@ -578,15 +536,5 @@ mod tests {
         assert_eq!(day_label(day(28), day(28)), "Hoje");
         assert_eq!(day_label(day(27), day(28)), "Ontem");
         assert_eq!(day_label(day(2), day(28)), "02/11/2026");
-    }
-
-    #[test]
-    fn read_status() {
-        let reads: HashMap<String, i64> = [("ana".into(), 9), ("bob".into(), 5)].into();
-        let status = |id, members| receipt(id, "ana", reads.iter(), members);
-        assert_eq!(status(6, 3).as_deref(), Some("Enviada"));
-        assert_eq!(status(5, 3).as_deref(), Some("Lida por 1 de 2"));
-        assert_eq!(status(5, 2).as_deref(), Some("Lida por todos"));
-        assert_eq!(status(5, 1), None);
     }
 }

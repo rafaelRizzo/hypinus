@@ -1,5 +1,7 @@
 //! The first screen: how to get in.
 
+use super::validate::Rule;
+use super::widgets::glow;
 use gpui_kit::{
     component::{
         ActiveTheme,
@@ -18,7 +20,7 @@ fn field(label: &'static str, state: &Entity<InputState>) -> Div {
     v_flex()
         .gap_1()
         .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(label))
-        .child(Input::new(state).aria_label(label))
+        .child(glow(state, Input::new(state).aria_label(label)))
 }
 
 impl Hypinu {
@@ -78,8 +80,16 @@ impl Hypinu {
             // Only asked for when the server cannot be reached.
             .children(self.show_server.then(|| field("Endereço", &self.server)))
             .children(register.then(|| field("Convite", &self.invite)))
-            .child(field("Usuário", &self.username))
-            .child(field("Senha", &self.password))
+            .map(|form| {
+                let username = field("Usuário", &self.username);
+                let password = field("Senha", &self.password);
+                if register {
+                    form.child(self.checked(Rule::Username, username, &self.username, cx))
+                        .child(self.checked(Rule::Password, password, &self.password, cx))
+                } else {
+                    form.child(username).child(password)
+                }
+            })
             .children(notice)
             .child(
                 btn("sign-in")

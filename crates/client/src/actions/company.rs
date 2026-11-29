@@ -26,6 +26,9 @@ impl Hypinu {
     /// Publishes what is typed in the announcement field.
     pub fn publish_announcement(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let body = self.announcement_text.read(cx).value().to_string();
+        if crate::ui::Rule::Announcement.problem(&body).is_some() {
+            return;
+        }
         if !valid_body(&body) {
             return self.fail("escreva o comunicado", cx);
         }
@@ -121,7 +124,7 @@ impl Hypinu {
         };
         let warning = Warning {
             title: format!("Desativar {username}?"),
-            detail: "Perde o acesso a esta empresa e as mensagens permanecem. É possível reativar.",
+            detail: "Perde o acesso a esta org e as mensagens permanecem. É possível reativar.",
             verb: "Desativar",
         };
         self.confirm(warning, window, cx, move |this, window, cx| {

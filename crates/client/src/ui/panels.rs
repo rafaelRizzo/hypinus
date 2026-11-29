@@ -1,41 +1,38 @@
 //! Management dialogs, one per subject, and the private channel panel of the sidebar.
 
-use gpui_kit::component::WindowExt;
+use super::widgets::glow;
+use super::{rich::rich_text, validate::Rule};
+use gpui_kit::component::{
+    WindowExt,
+    menu::{DropdownMenu, PopupMenu, PopupMenuItem},
+};
 
 use super::{
-    dialog::{field, group},
+    dialog::{field, group, select_button, select_menu},
     prelude::*,
     sidebar::person,
 };
 
 impl Hypinu {
     pub fn open_server_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self
-            .chat
-            .as_ref()
-            .and_then(|c| c.server())
-            .map(|s| s.name.clone())
-        else {
+        let Some(server) = self.chat.as_ref().and_then(|c| c.server()).cloned() else {
             return;
         };
+        self.fill_about(server.description, server.rules, window, cx);
         self.load_people(cx);
         self.server_rename
-            .update(cx, |field, cx| field.set_value(name, window, cx));
+            .update(cx, |field, cx| field.set_value(server.name, window, cx));
         let (body, footer) = (Self::server_settings_body, Self::server_settings_footer);
         self.open_form("Configurar servidor", body, footer, window, cx);
     }
 
     pub fn open_channel_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(name) = self
-            .chat
-            .as_ref()
-            .and_then(|c| c.channel())
-            .map(|c| c.name.clone())
-        else {
+        let Some(channel) = self.chat.as_ref().and_then(|c| c.channel()).cloned() else {
             return;
         };
+        self.update_chat(cx, |chat| chat.new_slow = channel.slow_seconds);
         self.rename_name
-            .update(cx, |field, cx| field.set_value(name, window, cx));
+            .update(cx, |field, cx| field.set_value(channel.name, window, cx));
         let (body, footer) = (Self::channel_body, Self::channel_footer);
         self.open_form("Configurar canal", body, footer, window, cx);
     }
@@ -48,14 +45,67 @@ impl Hypinu {
             if typed.is_empty() {
                 return self.fail("digite o nome do canal", cx);
             }
+            if Rule::ChannelName.problem(&typed).is_some() {
+                return;
+            }
             self.rename_channel(window, cx);
         }
+        self.save_slow(cx);
         window.close_dialog(cx);
+    }
+
+    fn save_slow(&mut self, cx: &mut Context<Self>) {
+        let Some(chat) = &self.chat else { return };
+        let seconds = chat.new_slow;
+        let Some(channel) = chat.channel().filter(|c| c.slow_seconds != seconds) else {
+            return;
+        };
+        let path = format!("channels/{}/slow", channel.id);
+        self.change(cx, move |api| api.put(&path, SlowMode { seconds }));
+    }
+
+    /// How long each member waits between messages.
+    fn slow_picker(&self, chat: &Chat, cx: &mut Context<Self>) -> Div {
+        let label = |seconds: u32| match seconds {
+            0 => "Desligado".to_string(),
+            1..60 => format!("1 mensagem a cada {seconds} s"),
+            _ => format!("1 mensagem a cada {} min", seconds / 60),
+        };
+        let current = chat.new_slow;
+        let app = cx.entity();
+        let picker = select_button("slow-mode", label(current)).dropdown_menu(
+            move |mut menu: PopupMenu, _, _| {
+                menu = select_menu(menu);
+                for choice in SLOW_CHOICES {
+                    let app = app.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(label(choice))
+                            .checked(choice == current)
+                            .on_click(move |_, _, cx| {
+                                app.update(cx, |this, cx| {
+                                    this.update_chat(cx, |chat| chat.new_slow = choice)
+                                })
+                            }),
+                    );
+                }
+                menu
+            },
+        );
+        group("Modo lento", cx).child(picker).child(
+            div()
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child("Administradores não esperam."),
+        )
     }
 
     /// Same as `save_channel`, for the server.
     pub fn save_server(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self.server_rename.read(cx).value().trim().to_string();
+        // Nothing is sent unless everything can be.
+        if Rule::Name.problem(&typed).is_some() || self.about_refused(cx) {
+            return;
+        }
         let current = self.chat.as_ref().and_then(|c| c.server());
         if current.is_none_or(|s| s.name != typed) {
             if typed.is_empty() {
@@ -63,15 +113,21 @@ impl Hypinu {
             }
             self.rename_server(window, cx);
         }
+        self.save_about(cx);
         window.close_dialog(cx);
     }
 
     fn channel_footer(&self, _: &Chat, cx: &mut Context<Self>) -> Div {
-        self.form_footer("Salvar", Self::save_channel, cx)
+        let blocked = self
+            .problem(Rule::ChannelName, &self.rename_name, cx)
+            .is_some();
+        self.form_footer("Salvar", Self::save_channel, blocked, cx)
     }
 
     fn server_settings_footer(&self, _: &Chat, cx: &mut Context<Self>) -> Div {
-        self.form_footer("Salvar", Self::save_server, cx)
+        let blocked =
+            self.problem(Rule::Name, &self.server_rename, cx).is_some() || self.about_refused(cx);
+        self.form_footer("Salvar", Self::save_server, blocked, cx)
     }
 
     /// A full size button that runs an action of the app.
@@ -152,7 +208,13 @@ impl Hypinu {
         v_flex()
             .gap_4()
             .pt_2()
-            .child(field("Nome do canal", &self.rename_name))
+            .child(self.checked(
+                Rule::ChannelName,
+                field("Nome do canal", &self.rename_name),
+                &self.rename_name,
+                cx,
+            ))
+            .children((channel.kind != ChannelKind::Voice).then(|| self.slow_picker(chat, cx)))
             .children(webhook)
             .child(delete)
     }
@@ -265,7 +327,13 @@ impl Hypinu {
         v_flex()
             .gap_4()
             .pt_2()
-            .child(field("Nome do servidor", &self.server_rename))
+            .child(self.checked(
+                Rule::Name,
+                field("Nome do servidor", &self.server_rename),
+                &self.server_rename,
+                cx,
+            ))
+            .child(self.about_fields(cx))
             .child(photo)
             .child(
                 group("Membros", cx)
@@ -275,6 +343,31 @@ impl Hypinu {
                     .child(invite.w_full()),
             )
             .child(delete.danger().w_full())
+    }
+
+    /// What the current server is for and its rules, for everyone in it.
+    pub fn about_body(&self, chat: &Chat, cx: &mut Context<Self>) -> Div {
+        let Some(server) = chat.server() else {
+            return div().text_sm().child("Este servidor não existe mais.");
+        };
+        let description = (!server.description.is_empty()).then(|| {
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(server.description.clone())
+        });
+        let rules = (!server.rules.is_empty()).then(|| {
+            group("Regras", cx).child(div().text_sm().child(rich_text(
+                server.id,
+                &server.rules,
+                cx,
+            )))
+        });
+        v_flex()
+            .gap_4()
+            .pt_2()
+            .children(description)
+            .children(rules)
     }
 
     /// What concerns the whole company: announcements, audit and who has access.
@@ -312,12 +405,23 @@ impl Hypinu {
             .pt_2()
             .child(
                 group("Comunicado", cx)
-                    .child(Input::new(&self.announcement_text).aria_label("Texto do comunicado"))
+                    .child(self.checked(
+                        Rule::Announcement,
+                        glow(
+                            &self.announcement_text,
+                            Input::new(&self.announcement_text).aria_label("Texto do comunicado"),
+                        ),
+                        &self.announcement_text,
+                        cx,
+                    ))
                     .child(publish.w_full()),
             )
             .child(
-                group("Acesso à empresa", cx)
-                    .child(Input::new(&self.member_name).aria_label("Usuário"))
+                group("Acesso à org", cx)
+                    .child(glow(
+                        &self.member_name,
+                        Input::new(&self.member_name).aria_label("Usuário"),
+                    ))
                     .child(
                         h_flex()
                             .gap_2()

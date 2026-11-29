@@ -1,5 +1,6 @@
 //! Navigation: company switcher, server rail, channels, direct messages and the account.
 
+use super::widgets::glow;
 use gpui_kit::component::{
     Placement,
     menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem},
@@ -9,11 +10,20 @@ use crate::actions::status::{STATUSES, status_name};
 
 use super::{
     loading::sidebar_skeleton,
-    motion::settle,
+    motion::{SETTLE_SPREAD, settle},
     prelude::*,
     resize::{Panel, resize_handle},
-    widgets::{HEADER_HEIGHT, avatar, menu_item, status_dot},
+    widgets::{GAP, HEADER_HEIGHT, avatar, menu_item, panel, status_dot},
 };
+
+/// The column of servers: a square of 40 and the ring around it.
+pub const RAIL_WIDTH: f32 = 46.;
+
+/// A menu as wide as the headers of the channel panel: the sidebar without the rail,
+/// the gap, the border of the panel and the side padding.
+fn menu_width(chat: &Chat) -> f32 {
+    chat.sidebar_width - RAIL_WIDTH - GAP - 18.
+}
 
 /// Plain text form, for titles and search results.
 pub fn channel_label(channel: &Channel) -> String {
@@ -34,17 +44,22 @@ pub fn channel_icon(channel: &Channel) -> Icon {
 /// A person with a dot telling whether they are online.
 pub fn person(name: &str, status: Option<Status>, size: f32, cx: &App) -> Div {
     let dot = if size < 28. { 8. } else { 10. };
-    div().relative().child(avatar(name, size)).child(
-        div()
-            .absolute()
-            .right(px(-3.))
-            .bottom(px(-3.))
-            // A ring of the background sets the dot apart from the avatar.
-            .p(px(2.))
-            .rounded_full()
-            .bg(cx.theme().sidebar)
-            .child(status_dot(status, dot)),
-    )
+    div()
+        .relative()
+        .flex_shrink_0()
+        .size(px(size))
+        .child(avatar(name, size))
+        .child(
+            div()
+                .absolute()
+                .right(px(-3.))
+                .bottom(px(-3.))
+                // A ring of the background sets the dot apart from the avatar.
+                .p(px(2.))
+                .rounded_full()
+                .bg(cx.theme().sidebar)
+                .child(status_dot(status, dot)),
+        )
 }
 
 /// A section title, with room for one action on the right.
@@ -177,20 +192,17 @@ impl Hypinu {
             .map(|c| (c.id, c.name.clone()))
             .collect();
         let (current, owner, admin) = (chat.company, chat.member.is_owner, chat.is_admin());
-        // The sidebar without its right border and the side padding of its header.
-        let width = chat.sidebar_width - 17.;
+        // As wide as the button that opens it.
+        let width = menu_width(chat);
         let role = match (admin, owner) {
-            (true, true) => "Empresa · Dono",
-            (true, false) => "Empresa · Administrador",
-            _ => "Empresa · Membro",
+            (true, true) => "Org · Dono",
+            (true, false) => "Org · Administrador",
+            _ => "Org · Membro",
         };
         let menu = move |mut menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
             hold_tooltips(&app, cx);
             // As wide as the button that opens it.
-            menu = menu
-                .min_w(px(width))
-                .max_w(px(width))
-                .label("Suas empresas");
+            menu = menu.min_w(px(width)).max_w(px(width)).label("Suas orgs");
             for (id, name) in &companies {
                 let id = *id;
                 let item = menu_item(name.clone(), "building-2", false, id == current);
@@ -205,22 +217,17 @@ impl Hypinu {
                 |this, window, cx| this.open_join(window, cx),
             ));
             if owner {
-                menu = menu.item(entry("Criar empresa", "plus", &app, |this, window, cx| {
+                menu = menu.item(entry("Criar org", "plus", &app, |this, window, cx| {
                     this.open_new_company(window, cx)
                 }));
             }
             if admin {
-                menu = menu.label("Empresa atual").item(entry(
-                    "Administrar empresa",
+                menu = menu.label("Org atual").item(entry(
+                    "Administrar org",
                     "shield",
                     &app,
                     |this, window, cx| {
-                        this.open_panel(
-                            "Administrar empresa",
-                            Hypinu::company_admin_body,
-                            window,
-                            cx,
-                        )
+                        this.open_panel("Administrar org", Hypinu::company_admin_body, window, cx)
                     },
                 ));
             }
@@ -266,8 +273,8 @@ impl Hypinu {
         let server = chat.server()?;
         let silenced = chat.muted.servers.contains(&server.id);
         let menu = Self::server_menu(chat.is_admin(), server, silenced, cx.entity());
-        // The channel column sits beside the rail of servers.
-        let width = chat.sidebar_width - 73.;
+        // Same width as the menu of the company.
+        let width = menu_width(chat);
         let trigger = btn("server-header")
             .ghost()
             .w_full()
@@ -468,23 +475,25 @@ impl Hypinu {
                 .when(quiet, |add| add.tooltip("Novo servidor"))
                 .on_click(cx.listener(|this, _, window, cx| this.open_new_server(window, cx)))
         });
-        div()
-            .w(px(56.))
-            .flex_shrink_0()
-            .h_full()
-            .border_r_1()
-            .border_color(cx.theme().border)
-            .child(
-                v_flex()
-                    .id("rail")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .items_center()
-                    .py_2()
-                    .gap_2()
-                    .children(squares)
-                    .children(add),
-            )
+        // The scroll area clips: it is wider and taller than the column by the room the
+        // ring takes while closing in, and negative margins keep the layout in place.
+        let room = px(SETTLE_SPREAD);
+        let outer = div()
+            .flex_1()
+            .min_h_0()
+            .w(px(RAIL_WIDTH + 2. * SETTLE_SPREAD))
+            .mt(-room);
+        outer.child(
+            v_flex()
+                .id("rail")
+                .size_full()
+                .overflow_y_scroll()
+                .py(room)
+                .items_center()
+                .gap_2()
+                .children(squares)
+                .children(add),
+        )
     }
 
     fn channel_row(
@@ -612,6 +621,27 @@ impl Hypinu {
                 })
             }));
 
+        // Only once there is something to read.
+        let about = chat
+            .server()
+            .filter(|s| !s.description.is_empty() || !s.rules.is_empty())
+            .map(|_| {
+                btn("about-server")
+                    .ghost()
+                    .w_full()
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .items_center()
+                            .child(icon("info").size_4())
+                            .child(div().flex_1().child("Sobre o servidor")),
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_panel("Sobre o servidor", Hypinu::about_body, window, cx)
+                    }))
+            });
+
         let channels: Vec<_> = chat
             .channels
             .iter()
@@ -649,6 +679,7 @@ impl Hypinu {
         );
 
         list.child(announcements)
+            .children(about)
             .children(chat.server().map(|_| section("CANAIS", new_channel, cx)))
             .children(channels)
             .child(section("MENSAGENS DIRETAS", Some(new_direct), cx))
@@ -656,53 +687,32 @@ impl Hypinu {
             .children(no_direct)
     }
 
-    /// Who is signed in: a click opens the account.
-    fn account_bar(&self, chat: &Chat, cx: &mut Context<Self>) -> Div {
+    /// Who is signed in, under the rail: a click opens the account, a right click
+    /// chooses how to be seen.
+    fn account_button(&self, chat: &Chat, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let status = if chat.online {
             status_name(chat.status)
         } else {
             "Reconectando..."
         };
+        let name = chat.member.username.clone();
+        let hint = format!("{name} · {status}");
         let trigger = btn("account")
             .ghost()
-            .w_full()
-            .h(px(48.))
-            .child(
-                h_flex()
-                    .w_full()
-                    .gap_2()
-                    .items_center()
-                    .child(person(
-                        &chat.member.username,
-                        chat.status_of(&chat.member.username),
-                        32.,
-                        cx,
-                    ))
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .child(
-                                div()
-                                    .truncate()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(chat.member.username.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(cx.theme().muted_foreground)
-                                    .child(status),
-                            ),
-                    )
-                    .child(icon("settings").size_4()),
-            )
+            .size(px(44.))
+            .p_0()
+            .rounded(px(12.))
+            .accessibility_label(hint.clone())
+            .when(self.open_menu.is_none(), |button| {
+                button.tooltip(hint).tooltip_placement(Placement::Right)
+            })
+            .child(person(&name, chat.status_of(&name), 34., cx))
             .on_click(cx.listener(|this, _, window, cx| this.open_account(window, cx)));
-        // A right click chooses how to be seen.
         let (app, current) = (cx.entity(), chat.status);
-        let status_menu =
-            move |mut menu: PopupMenu, _: &mut Window, cx: &mut Context<PopupMenu>| {
+        div()
+            .id("account-slot")
+            .child(trigger)
+            .context_menu(move |mut menu: PopupMenu, _, cx| {
                 hold_tooltips(&app, cx);
                 for (status, name, detail) in STATUSES {
                     let item = status_item(status, name, detail, status == current);
@@ -710,54 +720,47 @@ impl Hypinu {
                         this.set_status(status, cx)
                     }));
                 }
+                menu = menu.item(entry("Trocar foto", "image-plus", &app, |this, _, cx| {
+                    this.choose_avatar(cx)
+                }));
                 menu.min_w(px(260.)).max_w(px(260.))
-            };
-        div()
-            .flex_shrink_0()
-            .p_2()
-            .border_t_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .id("account-slot")
-                    .child(trigger)
-                    .context_menu(status_menu),
-            )
+            })
     }
 
     pub fn sidebar(&self, chat: &Chat, cx: &mut Context<Self>) -> Div {
-        let search = div().px_2().child(
+        let search = div().px_2().child(glow(
+            &self.search,
             Input::new(&self.search)
                 .prefix(icon("search").size_4())
                 .aria_label("Buscar mensagens"),
-        );
-        let channels = v_flex()
+        ));
+        let servers = v_flex()
+            .w(px(RAIL_WIDTH))
+            .flex_shrink_0()
+            .h_full()
+            .items_center()
+            .gap_2()
+            .child(self.rail(chat, cx))
+            .child(self.account_button(chat, cx));
+        let channels = panel(cx)
             .flex_1()
             .min_w_0()
-            .h_full()
             .gap_2()
+            .text_color(cx.theme().sidebar_foreground)
+            .child(self.switcher(chat, cx))
             .children(self.server_header(chat, cx))
             .child(search)
-            .child(self.channel_list(chat, cx));
-        v_flex()
+            .child(self.channel_list(chat, cx))
+            .children(self.call_panel(chat, cx));
+        h_flex()
             .relative()
             .w(px(chat.sidebar_width))
             .flex_shrink_0()
             .h_full()
-            .bg(cx.theme().sidebar)
-            .text_color(cx.theme().sidebar_foreground)
-            .border_r_1()
-            .border_color(cx.theme().border)
-            .child(self.switcher(chat, cx))
-            .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .child(self.rail(chat, cx))
-                    .child(channels),
-            )
-            .children(self.call_panel(chat, cx))
-            .child(self.account_bar(chat, cx))
+            .items_stretch()
+            .gap(px(GAP))
+            .child(servers)
+            .child(channels)
             .child(resize_handle(Panel::Sidebar, cx))
     }
 }

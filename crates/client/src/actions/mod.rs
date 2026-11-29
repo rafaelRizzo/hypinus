@@ -14,6 +14,7 @@ mod pins;
 mod profile;
 pub mod status;
 mod topics;
+mod typing;
 mod voice;
 mod workspace;
 

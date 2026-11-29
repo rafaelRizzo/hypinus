@@ -13,10 +13,16 @@ use gpui_kit::component::{
     spinner::Spinner,
 };
 
-use super::{motion::elastic_offset, prelude::*};
+use super::{
+    motion::{elastic_offset, focus_ring},
+    prelude::*,
+};
+
+/// Space around and between the floating panels.
+pub const GAP: f32 = 10.;
 
 /// Height of the top of the sidebar and of the channel, so their lines meet.
-pub const HEADER_HEIGHT: f32 = 48.;
+pub const HEADER_HEIGHT: f32 = 56.;
 
 /// What a destructive action asks before running.
 #[derive(Clone)]
@@ -121,6 +127,33 @@ impl Hypinu {
         danger_icon(id, symbol, label, cx).on_click(cx.listener(move |this, _, window, cx| {
             this.confirm(warning.clone(), window, cx, action.clone());
         }))
+    }
+}
+
+/// A text field whose ring is animated when it takes the focus.
+#[derive(IntoElement)]
+pub struct Glow<S: Focusable + 'static> {
+    state: Entity<S>,
+    field: AnyElement,
+}
+
+pub fn glow<S: Focusable + 'static>(state: &Entity<S>, field: impl IntoElement) -> Glow<S> {
+    Glow {
+        state: state.clone(),
+        field: field.into_any_element(),
+    }
+}
+
+impl<S: Focusable + 'static> RenderOnce for Glow<S> {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let focused = self.state.read(cx).focus_handle(cx).is_focused(window);
+        let id = ("focus-ring", self.state.entity_id());
+        div()
+            .relative()
+            .w_full()
+            .min_w_0()
+            .child(self.field)
+            .children(focused.then(|| focus_ring(id, cx)))
     }
 }
 
@@ -265,4 +298,16 @@ pub fn status_dot(status: Option<Status>, size: f32) -> Img {
         Some(Status::Invisible) | None => include_str!("../../assets/status-offline.svg"),
     };
     svg_picture(drawing, size)
+}
+
+/// One of the floating blocks of the main screen.
+pub fn panel(cx: &App) -> Div {
+    v_flex()
+        .h_full()
+        .min_h_0()
+        .overflow_hidden()
+        .rounded(px(12.))
+        .border_1()
+        .border_color(cx.theme().border)
+        .bg(cx.theme().sidebar)
 }

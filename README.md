@@ -21,7 +21,7 @@ Estado: início do projeto. Servidor testado com PostgreSQL e Alarik; **o client
 |---|---|
 | `main.rs` | Estado compartilhado e rotas |
 | `auth.rs`, `account.rs` | Sessões, convites, bloqueio de login e senha |
-| `companies.rs` | Empresas, servidores, quem participa de cada um |
+| `companies.rs` | Orgs, servidores, quem participa de cada um |
 | `icons.rs` | Fotos dos servidores |
 | `calls.rs` | Salas: token do LiveKit, quem está dentro e quem perde o acesso |
 | `limit.rs` | Limite por minuto: webhooks e envios de anexo |
@@ -68,7 +68,7 @@ No VS Code, `Ctrl+Shift+B` roda os dois. No app, `Ctrl+R` fecha e abre de novo, 
 
 Para abrir duas contas no mesmo computador, use `$env:HYPINU_PROFILE = "bob"` no segundo terminal.
 
-No cliente, use **Tenho um convite** para criar a conta com usuário, senha e convite. O endereço do servidor só é pedido quando o app não consegue conectar, e o último usado é lembrado. A primeira conta é a do Dono, que cria a empresa. Nos próximos acessos, deixe o convite vazio. O Administrador copia convites em **Configurar servidor**, no menu do nome da empresa.
+No cliente, use **Tenho um convite** para criar a conta com usuário, senha e convite. O endereço do servidor só é pedido quando o app não consegue conectar, e o último usado é lembrado. A primeira conta é a do Dono, que cria a org. Nos próximos acessos, deixe o convite vazio. O Administrador copia convites em **Configurar servidor**, no menu do nome da org.
 
 ## Instalação em um servidor (Dokploy)
 

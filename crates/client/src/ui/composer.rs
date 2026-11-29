@@ -1,5 +1,7 @@
 //! Where messages are written.
 
+use super::motion::fade_in;
+use super::widgets::glow;
 use gpui_kit::component::input::{Escape, MoveUp, Textarea};
 
 use super::{prelude::*, rich::one_line};
@@ -48,7 +50,23 @@ impl Hypinu {
                     )
                 }))
         });
+        // Over the end of the conversation, so that nothing moves when it shows up.
+        let typing = chat.typing_line().map(|line| {
+            let label = div()
+                .absolute()
+                .bottom_full()
+                .left_0()
+                .px_2()
+                .rounded_md()
+                .bg(cx.theme().background)
+                .text_xs()
+                .text_color(cx.theme().muted_foreground)
+                .child(line);
+            fade_in("typing", label, cx)
+        });
         v_flex()
+            .relative()
+            .children(typing)
             // Before the field: with text in it, arrow up keeps moving the caret.
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| this.edit_last(window, cx)))
             // The field passes Escape on when it has nothing of its own to close.
@@ -58,6 +76,15 @@ impl Hypinu {
             .rounded_lg()
             .border_1()
             .border_color(cx.theme().border)
+            .children((chat.slow_seconds() > 0).then(|| {
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().muted_foreground)
+                    .child(format!(
+                        "Modo lento: 1 mensagem a cada {} s",
+                        chat.slow_seconds()
+                    ))
+            }))
             .children(replying)
             .children(self.editing_banner(chat, cx))
             .children(emojis)
@@ -89,11 +116,10 @@ impl Hypinu {
                             .tooltip("Gravar áudio")
                             .on_click(cx.listener(|this, _, _, cx| this.start_recording(cx))),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .child(Textarea::new(&self.composer).aria_label("Mensagem")),
-                    )
+                    .child(div().flex_1().child(glow(
+                        &self.composer,
+                        Textarea::new(&self.composer).aria_label("Mensagem"),
+                    )))
                     .child(
                         btn("emojis")
                             .ghost()

@@ -40,12 +40,17 @@ impl Hypinu {
                 self.load_workspace(cx);
             }
             Net::Disconnected => chat.online = false,
-            Net::Event(Event::MessageCreated(message)) => self.receive(message, cx),
+            Net::Event(Event::MessageCreated(message)) => {
+                chat.stopped_typing(&message);
+                self.receive(message, cx)
+            }
+            Net::Event(Event::Typing(typing)) => self.someone_typing(typing, cx),
             Net::Event(Event::MessageChanged(message)) => {
                 chat.cache_apply(&message);
                 chat.update(message);
             }
-            Net::Event(Event::Read(receipt)) => chat.read_by(receipt),
+            // Read marks are not shown: unread counts come from the server.
+            Net::Event(Event::Read(_)) => {}
             // Access may have changed: nothing cached is trusted.
             Net::Event(Event::ChannelsChanged) => {
                 chat.cache.clear();
@@ -343,7 +348,6 @@ impl Hypinu {
                     Ok(history) => history,
                     Err(error) => return this.notice = error.into(),
                 };
-                chat.member_count = history.member_count;
                 let full = history.messages.len() == HISTORY_PAGE;
                 if anchor.is_none() {
                     chat.has_older = Some(full);
@@ -353,7 +357,6 @@ impl Hypinu {
                     chat.has_older.get_or_insert(full);
                     history.messages.into_iter().for_each(|m| chat.insert(m));
                 }
-                history.reads.into_iter().for_each(|r| chat.read_by(r));
                 match anchor {
                     Some(id) => {
                         if chat.jump_to(id) {
@@ -564,7 +567,6 @@ impl Hypinu {
         }
         chat.highlight = None;
         chat.viewing = None;
-        chat.reads.clear();
         chat.replying = None;
         chat.picking = None;
         // An edit in progress survives navigation: dropping it would leave the old

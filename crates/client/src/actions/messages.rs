@@ -2,10 +2,20 @@
 
 use gpui_kit::*;
 use protocol::*;
+use std::time::{Duration, Instant};
 
-use crate::{Hypinu, actions::outbox::is_local};
+use crate::{Chat, Hypinu, actions::outbox::is_local};
 
 use crate::media;
+
+impl Chat {
+    /// Slow mode of the current channel, as it applies to this member.
+    pub fn slow_seconds(&self) -> u32 {
+        let admin = self.is_admin();
+        self.channel()
+            .map_or(0, |c| if admin { 0 } else { c.slow_seconds })
+    }
+}
 
 impl Hypinu {
     pub fn react(&mut self, message: i64, emoji: &'static str, cx: &mut Context<Self>) {
@@ -108,6 +118,15 @@ impl Hypinu {
         if !body.is_empty() && !valid_body(&body) {
             return self.fail(format!("máximo de {MAX_MESSAGE_CHARS} caracteres"), cx);
         }
+        // The server has the last word: this only keeps the text in the field.
+        let slow = chat.slow_seconds();
+        let left = chat
+            .slow_until
+            .get(&chat.current)
+            .and_then(|until| until.checked_duration_since(Instant::now()));
+        if let Some(left) = left.filter(|_| slow > 0) {
+            return self.fail(format!("modo lento: aguarde {} s", left.as_secs() + 1), cx);
+        }
         // Reading old messages: go back to where this one is going to land.
         if chat.anchor.is_some() {
             let (channel, topic) = (chat.current, chat.topic);
@@ -118,6 +137,10 @@ impl Hypinu {
         let files = std::mem::take(&mut chat.pending);
         chat.emojis_open = false;
         chat.queue(body, reply_to, files);
+        if slow > 0 {
+            let until = Instant::now() + Duration::from_secs(slow.into());
+            chat.slow_until.insert(chat.current, until);
+        }
         chat.list.scroll_to_end();
         self.notice = SharedString::default();
         self.composer

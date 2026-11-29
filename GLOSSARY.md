@@ -1,33 +1,33 @@
 # Hypinus
 
-Comunicação interna de equipes, instalada e operada pela própria empresa.
+Comunicação interna de equipes, instalada e operada pela própria organização.
 
 ## Language
 
 **Instância** (`Instance`):
-Uma instalação do Hypinus, que atende uma ou várias **Empresas**.
+Uma instalação do Hypinus, que atende uma ou várias **Orgs**.
 _Avoid_: Servidor (a máquina), tenant
 
-**Empresa** (`Company`):
+**Org** (`Company`):
 Organização isolada das demais dentro de uma **Instância**.
-_Avoid_: Tenant, organização, conta
+_Avoid_: Empresa, tenant, conta
 
 **Servidor** (`Server`):
-Agrupamento de **Canais** de uma **Empresa**, visível só para os **Membros** adicionados a ele.
+Agrupamento de **Canais** de uma **Org**, visível só para os **Membros** adicionados a ele.
 _Avoid_: Guild, workspace, setor
 
 **Membro** (`Member`):
-Uma pessoa com conta em uma **Instância**, que participa de zero ou mais **Empresas**.
+Uma pessoa com conta em uma **Instância**, que participa de zero ou mais **Orgs**.
 _Avoid_: Usuário, cliente
 
 **Dono** (`Owner`):
-O **Membro** que criou a **Instância** e é o único que cria **Empresas**. Não tem acesso ao conteúdo delas por isso.
+O **Membro** que criou a **Instância** e é o único que cria **Orgs**. Não tem acesso ao conteúdo delas por isso.
 
 **Administrador** (`Admin`):
-Um **Membro** que gerencia uma **Empresa** e pode auditá-la.
+Um **Membro** que gerencia uma **Org** e pode auditá-la.
 
 **Convite** (`Invite`):
-Autorização para entrar em um **Servidor** de uma **Empresa**, criando a conta se preciso.
+Autorização para entrar em um **Servidor** de uma **Org**, criando a conta se preciso.
 
 **Canal** (`Channel`):
 Espaço de conversa nomeado dentro de um **Servidor**, público (aberto a todos do **Servidor**) ou privado (só para convidados do canal).

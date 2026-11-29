@@ -31,7 +31,7 @@ pub async fn members(
 /// `:` is reserved for the internal names of direct messages and deleted channels.
 fn channel_name(raw: &str) -> Result<String> {
     let name = raw.trim();
-    if valid_text(name, 40) && !name.contains(':') {
+    if valid_channel_name(name) {
         Ok(name.into())
     } else {
         Err(Error(
@@ -95,6 +95,7 @@ pub async fn list(
             SELECT json_build_object(
                 'id', c.id, 'server_id', c.server_id, 'kind', c.kind, 'private', c.private,
                 'dm', c.dm_key IS NOT NULL, 'user_limit', c.user_limit,
+                'slow_seconds', c.slow_seconds,
                 'name', CASE WHEN c.dm_key IS NULL THEN c.name ELSE (
                     SELECT u.username FROM channel_members cm JOIN members u ON u.id = cm.member_id
                     WHERE cm.channel_id = c.id AND cm.member_id <> $1) END,
@@ -185,6 +186,7 @@ pub async fn create(
         dm: false,
         unread: 0,
         user_limit: req.user_limit,
+        slow_seconds: 0,
     }))
 }
 
@@ -255,6 +257,36 @@ pub async fn archive(
         &member.username,
         "channel_deleted",
         &name,
+    )
+    .await?;
+    app.publish_company(role.company_id, Event::ChannelsChanged)
+        .await?;
+    Ok(Json(()))
+}
+
+pub async fn slow(
+    State(app): State<App>,
+    Auth(member): Auth,
+    Path(channel): Path<i64>,
+    Json(req): Json<SlowMode>,
+) -> Result<Json<()>> {
+    let (role, name) = managed(&app, channel, member.id).await?;
+    let role = role.require_admin()?;
+    if req.seconds > MAX_SLOW_SECONDS {
+        return Err(Error(StatusCode::BAD_REQUEST, "modo lento: até 1 hora"));
+    }
+    sqlx::query("UPDATE channels SET slow_seconds = $2 WHERE id = $1")
+        .bind(channel)
+        .bind(req.seconds as i32)
+        .execute(&app.db)
+        .await?;
+    let detail = format!("{name}: {} s", req.seconds);
+    audit(
+        &app.db,
+        Some(role.company_id),
+        &member.username,
+        "channel_slow_mode",
+        &detail,
     )
     .await?;
     app.publish_company(role.company_id, Event::ChannelsChanged)

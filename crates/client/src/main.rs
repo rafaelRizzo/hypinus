@@ -52,6 +52,9 @@ pub struct Hypinu {
     pub company_name: Entity<InputState>,
     pub server_name: Entity<InputState>,
     pub server_rename: Entity<InputState>,
+    pub server_description: Entity<InputState>,
+    /// Markdown, several lines.
+    pub server_rules: Entity<TextareaState>,
     /// Invite code to join one more company or server.
     pub join_code: Entity<InputState>,
     /// The server could not be reached: the login screen asks for its address.
@@ -92,6 +95,11 @@ impl Hypinu {
                 .auto_grow(1, 8)
                 .submit_on_enter(true)
         });
+        let server_rules = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .placeholder("Regras de convivência (aceita Markdown)")
+                .auto_grow(3, 8)
+        });
         let mut input = |placeholder: &'static str, value: &'static str, masked: bool| {
             cx.new(|cx| {
                 InputState::new(window, cx)
@@ -120,6 +128,7 @@ impl Hypinu {
         let company_name = input("ex.: Acme", "", false);
         let server_name = input("ex.: Financeiro", "", false);
         let server_rename = input("Novo nome do servidor", "", false);
+        let server_description = input("Para que serve este servidor", "", false);
         let join_code = input("Cole o código do convite", "", false);
         let new_username = input("Novo nome", "", false);
         let current_password = input("Senha atual", "", true);
@@ -157,19 +166,32 @@ impl Hypinu {
         for (field, action) in forms {
             subscriptions.push(on_enter(field, window, cx, action));
         }
-        subscriptions.push(cx.subscribe(&channel_name, |_, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                cx.notify();
-            }
-        }));
-        subscriptions.push(
-            cx.subscribe(&settings_search, |_, _, event: &InputEvent, cx| {
+        // What is on screen depends on what is typed in these.
+        for field in [
+            &username,
+            &password,
+            &channel_name,
+            &rename_name,
+            &announcement_text,
+            &item_title,
+            &label_name,
+            &edit_title,
+            &edit_description,
+            &company_name,
+            &server_name,
+            &server_rename,
+            &settings_search,
+            &server_description,
+            &new_username,
+            &new_password,
+        ] {
+            subscriptions.push(cx.subscribe(field, |_, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     cx.notify();
                 }
-            }),
-        );
-        subscriptions.push(cx.subscribe(&server_name, |_, _, event: &InputEvent, cx| {
+            }));
+        }
+        subscriptions.push(cx.subscribe(&server_rules, |_, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
                 cx.notify();
             }
@@ -178,10 +200,10 @@ impl Hypinu {
         subscriptions.push(cx.subscribe_in(
             &composer,
             window,
-            |this, _, event: &InputEvent, window, cx| {
-                if matches!(event, InputEvent::PressEnter { shift: false, .. }) {
-                    this.send(window, cx);
-                }
+            |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::PressEnter { shift: false, .. } => this.send(window, cx),
+                InputEvent::Change => this.announce_typing(cx),
+                _ => {}
             },
         ));
         subscriptions.push(on_enter(&item_title, window, cx, |this, window, cx| {
@@ -259,6 +281,8 @@ impl Hypinu {
             server_name,
             server_rename,
             join_code,
+            server_description,
+            server_rules,
             show_server: false,
             settings_search,
             account_tab: 0,
@@ -371,6 +395,13 @@ impl Hypinu {
         }
         if username.is_empty() || password.is_empty() {
             return self.fail("informe usuário e senha", cx);
+        }
+        // Signing in accepts whatever was registered before: only new accounts are checked.
+        if self.register
+            && (ui::Rule::Username.problem(&username).is_some()
+                || ui::Rule::Password.problem(&password).is_some())
+        {
+            return;
         }
         let work = move || {
             let mut api = Api::new(url);

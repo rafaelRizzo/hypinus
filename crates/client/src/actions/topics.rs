@@ -3,7 +3,7 @@
 use gpui_kit::*;
 use protocol::*;
 
-use crate::Hypinu;
+use crate::{Hypinu, ui::Rule};
 
 impl Hypinu {
     /// Loads the title and description of a topic into the edit fields.
@@ -30,7 +30,7 @@ impl Hypinu {
     pub fn create_topic(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let title = self.item_title.read(cx).value().trim().to_string();
         let Some(chat) = &self.chat else { return };
-        if title.is_empty() || self.busy {
+        if title.is_empty() || Rule::Title.problem(&title).is_some() || self.busy {
             return;
         }
         let (api, channel) = (chat.api.clone(), chat.current);
@@ -60,6 +60,11 @@ impl Hypinu {
             assignee: topic.assignee.clone(),
             tags: topic.tags.clone(),
         };
+        if Rule::Title.problem(&edit.title).is_some()
+            || Rule::Description.problem(&edit.description).is_some()
+        {
+            return;
+        }
         let api = chat.api.clone();
         let work = move || api.put::<()>(&format!("topics/{id}"), edit);
         // What was typed stays on screen until the server accepts it.
@@ -90,10 +95,14 @@ impl Hypinu {
         });
     }
 
-    pub fn label(&mut self, cx: &mut Context<Self>) -> Option<String> {
+    pub fn label(&mut self, rule: Rule, cx: &mut Context<Self>) -> Option<String> {
         let name = self.label_name.read(cx).value().trim().to_string();
         if name.is_empty() {
             self.fail("digite o nome no campo de coluna ou tag", cx);
+            return None;
+        }
+        if let Some(problem) = rule.problem(&name) {
+            self.fail(problem, cx);
             return None;
         }
         Some(name)
@@ -115,6 +124,9 @@ impl Hypinu {
         let name = self.label_name.read(cx).value().trim().to_string();
         if name.is_empty() {
             return self.fail("digite o novo nome no campo de tag", cx);
+        }
+        if let Some(problem) = Rule::Tag.problem(&name) {
+            return self.fail(problem, cx);
         }
         self.change(cx, move |api| {
             api.put(&format!("tags/{tag}"), Rename { name })

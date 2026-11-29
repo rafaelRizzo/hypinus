@@ -100,6 +100,18 @@ pub struct Server {
     pub name: String,
     /// Changes with the picture, so clients can cache it by this name.
     pub icon: Option<String>,
+    #[serde(default)]
+    pub description: String,
+    /// Markdown.
+    #[serde(default)]
+    pub rules: String,
+}
+
+/// What a server is for and how to behave in it. Either may be empty.
+#[derive(Serialize, Deserialize)]
+pub struct ServerAbout {
+    pub description: String,
+    pub rules: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -179,6 +191,9 @@ pub struct Channel {
     pub unread: u32,
     /// How many people fit, for rooms that have a limit.
     pub user_limit: Option<u32>,
+    /// Seconds each member waits between messages. Zero: no slow mode.
+    #[serde(default)]
+    pub slow_seconds: u32,
 }
 
 /// The most people a room can hold.
@@ -192,6 +207,15 @@ pub struct NewChannel {
     /// Only for rooms.
     #[serde(default)]
     pub user_limit: Option<u32>,
+}
+
+/// The choices offered. Administrators are never held back.
+pub const SLOW_CHOICES: [u32; 6] = [0, 5, 10, 30, 60, 300];
+pub const MAX_SLOW_SECONDS: u32 = 3600;
+
+#[derive(Serialize, Deserialize)]
+pub struct SlowMode {
+    pub seconds: u32,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -446,6 +470,19 @@ pub struct CallState {
     pub participants: Vec<String>,
 }
 
+/// Someone writing in a conversation. Nothing says they stopped: it expires.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Typing {
+    pub channel_id: i64,
+    pub topic_id: Option<i64>,
+    pub username: String,
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct StartTyping {
+    pub topic_id: Option<i64>,
+}
+
 /// Pushed from server to client over the WebSocket.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", content = "data")]
@@ -460,6 +497,25 @@ pub enum Event {
     AnnouncementsChanged,
     Presence(Presence),
     VoiceChanged(CallState),
+    Typing(Typing),
+}
+
+/// Companies, servers, channels and columns.
+pub const MAX_NAME_CHARS: usize = 40;
+pub const MAX_TAG_CHARS: usize = 24;
+/// Topics and cards.
+pub const MAX_TITLE_CHARS: usize = 120;
+
+pub const MAX_DESCRIPTION_CHARS: usize = 200;
+
+/// Text that may be left blank.
+pub fn valid_optional(text: &str, max: usize) -> bool {
+    text.chars().count() <= max && !text.contains('\0')
+}
+
+/// `:` is what separates the people of a direct message.
+pub fn valid_channel_name(name: &str) -> bool {
+    valid_text(name, MAX_NAME_CHARS) && !name.contains(':')
 }
 
 pub fn valid_username(name: &str) -> bool {

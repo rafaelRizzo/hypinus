@@ -134,6 +134,57 @@ pub async fn history(
     }))
 }
 
+/// Clients announce once every few seconds, with room for switching channels.
+const TYPING_PER_MINUTE: u32 = 60;
+
+/// Tells who can see the channel that the member is writing. Nothing is stored.
+pub async fn typing(
+    State(app): State<App>,
+    Auth(member): Auth,
+    Path(channel_id): Path<i64>,
+    Json(req): Json<StartTyping>,
+) -> Result<Json<()>> {
+    access::channel(&app.db, channel_id, member.id).await?;
+    app.limiter.check("typing", member.id, TYPING_PER_MINUTE)?;
+    // Invisible looks offline, and nobody offline is writing.
+    if !app.invisible(member.id) {
+        let typing = Typing {
+            channel_id,
+            topic_id: req.topic_id,
+            username: member.username,
+        };
+        app.publish_in(channel_id, Event::Typing(typing)).await?;
+    }
+    Ok(Json(()))
+}
+
+/// Refuses a message sent too soon in a channel in slow mode. The lock makes two
+/// sends of the same member take turns, so that neither slips past the other.
+async fn hold_if_slow(tx: &mut sqlx::PgConnection, channel: i64, member: i64) -> Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::TEXT || ':' || $2::TEXT, 0))")
+        .bind(channel)
+        .bind(member)
+        .execute(&mut *tx)
+        .await?;
+    let early: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM channels c JOIN messages m ON m.channel_id = c.id
+             WHERE c.id = $1 AND c.slow_seconds > 0 AND m.author_id = $2
+               AND m.created_at > now() - make_interval(secs => c.slow_seconds))",
+    )
+    .bind(channel)
+    .bind(member)
+    .fetch_one(tx)
+    .await?;
+    if early {
+        return Err(Error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "modo lento: aguarde antes de enviar outra mensagem",
+        ));
+    }
+    Ok(())
+}
+
 pub async fn send(
     State(app): State<App>,
     Auth(member): Auth,
@@ -153,7 +204,7 @@ pub async fn send(
     if !(1..=64).contains(&req.client_id.len()) {
         return Err(Error(StatusCode::BAD_REQUEST, "client_id inválido"));
     }
-    access::channel(&app.db, channel_id, member.id).await?;
+    let role = access::channel(&app.db, channel_id, member.id).await?;
     // A retry: answer with the message already stored, without a second event.
     let stored: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM messages WHERE author_id = $1 AND client_id = $2 AND channel_id = $3",
@@ -169,6 +220,9 @@ pub async fn send(
     files::check_uploads(&app, member.id, channel_id, &req.attachments).await?;
 
     let mut tx = app.db.begin().await?;
+    if role.require_admin().is_err() {
+        hold_if_slow(&mut tx, channel_id, member.id).await?;
+    }
     // Chat channels take loose messages, the others only inside one of their topics.
     // A quoted message must be in the same stream.
     let id: i64 = sqlx::query_scalar(

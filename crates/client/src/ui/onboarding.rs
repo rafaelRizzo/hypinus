@@ -1,5 +1,6 @@
 //! Signed in but in no company yet: create one (instance owner) or join by invite.
 
+use super::validate::Rule;
 use super::{dialog::field, prelude::*, widgets::spinner};
 
 impl Hypinu {
@@ -7,26 +8,33 @@ impl Hypinu {
         let owner = chat.member.is_owner;
         let (title, subtitle) = if owner {
             (
-                "Crie sua empresa",
+                "Crie sua org",
                 "Ela nasce com o servidor Geral e o canal #geral. Depois você convida as pessoas.",
             )
         } else {
             (
-                "Entre em uma empresa",
+                "Entre em uma org",
                 "Cole o convite que a administração enviou.",
             )
         };
         let create = owner.then(|| {
             v_flex()
                 .gap_3()
-                .child(field("Nome da empresa", &self.company_name))
+                .child(self.checked(
+                    Rule::Name,
+                    field("Nome da org", &self.company_name),
+                    &self.company_name,
+                    cx,
+                ))
                 .child(
                     btn("create-first-company")
                         .primary()
                         .w_full()
-                        .label("Criar empresa")
+                        .label("Criar org")
                         .when(self.busy, |button| button.child(spinner()))
-                        .inactive(self.busy)
+                        .inactive(
+                            self.busy || self.problem(Rule::Name, &self.company_name, cx).is_some(),
+                        )
                         .on_click(
                             cx.listener(|this, _, window, cx| this.create_company(window, cx)),
                         ),
@@ -40,7 +48,7 @@ impl Hypinu {
                     btn("join-first-company")
                         .primary()
                         .w_full()
-                        .label("Entrar na empresa")
+                        .label("Entrar na org")
                         .when(self.busy, |button| button.child(spinner()))
                         .inactive(self.busy)
                         .on_click(

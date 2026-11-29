@@ -1,5 +1,6 @@
 //! Moving between companies and servers, and creating or joining them.
 
+use crate::ui::Rule;
 use gpui_kit::{component::WindowExt, *};
 use protocol::*;
 
@@ -48,7 +49,10 @@ impl Hypinu {
     pub fn create_company(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.company_name.read(cx).value().trim().to_string();
         if name.is_empty() {
-            return self.fail("informe o nome da empresa", cx);
+            return self.fail("informe o nome da org", cx);
+        }
+        if Rule::Name.problem(&name).is_some() {
+            return;
         }
         let Some(chat) = &self.chat else { return };
         let api = chat.api.clone();
@@ -60,7 +64,7 @@ impl Hypinu {
             match created.invite {
                 Some(code) => {
                     cx.write_to_clipboard(ClipboardItem::new_string(code));
-                    this.notice = "Empresa criada. Convite do administrador copiado".into();
+                    this.notice = "Org criada. Convite do administrador copiado".into();
                 }
                 None => {
                     window.close_all_dialogs(cx);
@@ -96,6 +100,12 @@ impl Hypinu {
         if name.is_empty() {
             return self.fail("informe o nome do servidor", cx);
         }
+        if Rule::Name.problem(&name).is_some() {
+            return;
+        }
+        let Some(about) = self.typed_about(cx) else {
+            return;
+        };
         let Some(chat) = &self.chat else { return };
         let (api, company) = (chat.api.clone(), chat.company);
         let path = format!("companies/{company}/servers");
@@ -104,11 +114,15 @@ impl Hypinu {
             // Read first: a bad picture must not leave a server behind.
             let bytes = picture.as_deref().map(read_icon).transpose()?;
             let server = api.post::<i64>(&path, Rename { name })?;
-            // The server exists even if its picture is refused: say so, keep it.
-            let refused = bytes.and_then(|bytes| {
+            // The server exists even if what comes next is refused: say so, keep it.
+            let mut refused = bytes.and_then(|bytes| {
                 api.send_bytes(&format!("servers/{server}/icon"), &bytes)
                     .err()
             });
+            if !about.description.is_empty() || !about.rules.is_empty() {
+                let described = api.put::<()>(&format!("servers/{server}/about"), about);
+                refused = refused.or(described.err());
+            }
             Ok((server, refused))
         };
         self.request(window, cx, work, |this, (server, refused), window, cx| {
@@ -116,7 +130,7 @@ impl Hypinu {
                 .update(cx, |field, cx| field.set_value("", window, cx));
             window.close_all_dialogs(cx);
             if let Some(error) = refused {
-                this.notice = format!("Servidor criado sem a foto: {error}").into();
+                this.notice = format!("Servidor criado, mas incompleto: {error}").into();
             }
             if let Some(chat) = &mut this.chat {
                 chat.server = Some(server);
@@ -139,6 +153,30 @@ impl Hypinu {
         self.change(cx, move |api| {
             api.put(&format!("servers/{server}"), Rename { name })
         });
+    }
+
+    /// Description and rules as typed, unless one of them is too long to be accepted.
+    fn typed_about(&self, cx: &Context<Self>) -> Option<ServerAbout> {
+        let description = self.server_description.read(cx).value().trim().to_string();
+        let rules = self.server_rules.read(cx).value().trim().to_string();
+        let fits =
+            Rule::About.problem(&description).is_none() && Rule::Rules.problem(&rules).is_none();
+        fits.then_some(ServerAbout { description, rules })
+    }
+
+    /// Sends description and rules if they changed. `false`: they cannot be sent as typed.
+    pub fn save_about(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(about) = self.typed_about(cx) else {
+            return false;
+        };
+        let Some(server) = self.chat.as_ref().and_then(|c| c.server()) else {
+            return true;
+        };
+        if server.description != about.description || server.rules != about.rules {
+            let path = format!("servers/{}/about", server.id);
+            self.change(cx, move |api| api.put(&path, about));
+        }
+        true
     }
 
     pub fn ask_delete_current_server(&mut self, window: &mut Window, cx: &mut Context<Self>) {

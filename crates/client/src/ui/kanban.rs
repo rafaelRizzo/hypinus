@@ -1,6 +1,8 @@
 //! The Kanban board.
 
 use super::prelude::*;
+use super::validate::Rule;
+use super::widgets::glow;
 
 use super::forum::tag_chips;
 
@@ -118,7 +120,9 @@ impl Hypinu {
                                 .xsmall()
                                 .label("Renomear")
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    let Some(name) = this.label(cx) else { return };
+                                    let Some(name) = this.label(Rule::Name, cx) else {
+                                        return;
+                                    };
                                     this.change_board(cx, move |api| {
                                         let path = format!("columns/{column_id}");
                                         api.put(&path, NewColumn { name })
@@ -184,19 +188,26 @@ impl Hypinu {
             .gap_2()
             .child(self.new_item_row("Criar cartão", cx))
             .children(admin.then(|| {
-                h_flex()
+                let row = h_flex()
                     .gap_2()
-                    .child(Input::new(&self.label_name).aria_label("Nome da coluna ou tag"))
+                    .child(glow(
+                        &self.label_name,
+                        Input::new(&self.label_name).aria_label("Nome da coluna ou tag"),
+                    ))
                     .child(btn("new-column").label("Nova coluna").on_click(cx.listener(
                         move |this, _, _, cx| {
-                            let Some(name) = this.label(cx) else { return };
+                            let Some(name) = this.label(Rule::Name, cx) else {
+                                return;
+                            };
                             this.change_board(cx, move |api| {
                                 let path = format!("channels/{channel}/columns");
                                 api.post(&path, NewColumn { name })
                             });
                         },
                     )))
-                    .child(self.tag_creator(cx))
+                    .child(self.tag_creator(cx));
+                // Columns take more than tags: the tag button checks its own limit.
+                self.checked(Rule::Name, row, &self.label_name, cx)
             }))
             .child(
                 h_flex()

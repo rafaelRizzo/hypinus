@@ -1,12 +1,19 @@
 //! Message text as Markdown. It comes from other people, so it must not reach out
 //! by itself: no remote images, and links only open web pages, on a click.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use gpui_kit::{
-    component::{ActiveTheme, text::TextView, tooltip::Tooltip},
+    component::{
+        ActiveTheme, Sizable,
+        button::{Button, ButtonVariants},
+        text::TextView,
+        tooltip::Tooltip,
+    },
     *,
 };
+
+use super::widgets::{btn, icon};
 
 /// Chat keeps the line breaks that Markdown would join into one paragraph.
 fn keep_line_breaks(body: &str) -> String {
@@ -60,10 +67,50 @@ fn quote_style(cx: &App) -> StyleRefinement {
     style
 }
 
+/// How long the check stays before the button offers to copy again.
+const COPIED: Duration = Duration::from_secs(2);
+
+/// Copies a code block, and shows a check to say it did.
+fn copy_button(id: SharedString, code: SharedString, window: &mut Window, cx: &mut App) -> Button {
+    let copied = window.use_keyed_state(id.clone(), cx, |_, _| false);
+    let symbol = if *copied.read(cx) { "check" } else { "copy" };
+    btn(id)
+        .ghost()
+        .xsmall()
+        .icon(icon(symbol))
+        .tooltip("Copiar código")
+        .accessibility_label("Copiar código")
+        .on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()));
+            let copied = copied.clone();
+            let mark = |value: bool| {
+                move |copied: &mut bool, cx: &mut Context<bool>| {
+                    *copied = value;
+                    cx.notify();
+                }
+            };
+            copied.update(cx, mark(true));
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(COPIED).await;
+                copied.update(cx, mark(false));
+            })
+            .detach();
+        })
+}
+
 pub fn rich_text(id: i64, body: &str, cx: &App) -> TextView {
     TextView::markdown(("body", id as u64), keep_line_breaks(body))
         .selectable(true)
         .blockquote_style(quote_style(cx))
+        .code_block_actions(move |block, window, cx| {
+            let start = block.span.map_or(0, |span| span.start);
+            copy_button(
+                SharedString::from(format!("copy-{id}-{start}")),
+                block.code(),
+                window,
+                cx,
+            )
+        })
         // A remote image would tell its server who read the message, and from where.
         .image_source(|_| ImageSource::Custom(Arc::new(|_, _| None)))
         .on_link_click(|url, _, _, cx| {

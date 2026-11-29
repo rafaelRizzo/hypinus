@@ -1,12 +1,16 @@
 //! Who is in the current channel, on the right. Private channels are managed here.
 
-use gpui_kit::component::tooltip::Tooltip;
+use super::widgets::glow;
+use gpui_kit::component::{
+    menu::{DropdownMenu, PopupMenu},
+    tooltip::Tooltip,
+};
 
 use super::{
     prelude::*,
     resize::{Panel, resize_handle},
     sidebar::person,
-    widgets::crown,
+    widgets::{crown, menu_item, panel},
 };
 
 impl Hypinu {
@@ -81,40 +85,66 @@ impl Hypinu {
                         move |this, _, cx| this.remove_channel_member(username.clone(), cx),
                     )
                 });
+                let who = h_flex()
+                    .w_full()
+                    .gap_2()
+                    .items_center()
+                    .child(person(name, chat.status_of(name), 28., cx))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_1p5()
+                            .items_center()
+                            .child(div().truncate().text_sm().child(name.clone()))
+                            .children(badge),
+                    );
+                // Clicking someone else offers to talk in private.
+                let who = if me {
+                    div().px_2().py_1().child(who).into_any_element()
+                } else {
+                    let (app, username) = (cx.entity(), name.clone());
+                    btn(("member", index))
+                        .ghost()
+                        .w_full()
+                        .h(px(36.))
+                        .px_2()
+                        .accessibility_label(name.clone())
+                        .child(who)
+                        .dropdown_menu(move |menu: PopupMenu, _, _| {
+                            let (app, username) = (app.clone(), username.clone());
+                            menu.item(
+                                menu_item("Mensagem privada", "message-square", false, false)
+                                    .on_click(move |_, _, cx| {
+                                        app.update(cx, |this, cx| {
+                                            this.open_dm(username.clone(), cx)
+                                        })
+                                    }),
+                            )
+                        })
+                        .into_any_element()
+                };
                 list = list.child(
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .px_2()
-                        .py_1()
                         .when(!is_online, |row| row.opacity(0.5))
-                        .child(person(name, chat.status_of(name), 28., cx))
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap_1p5()
-                                .items_center()
-                                .child(div().truncate().text_sm().child(name.clone()))
-                                .children(badge),
-                        )
+                        .child(div().flex_1().min_w_0().child(who))
                         .children(remove),
                 );
             }
         }
         let add = manage.then(|| {
-            div()
-                .p_2()
-                .child(Input::new(&self.channel_member).aria_label("Adicionar ao canal"))
+            div().p_2().child(glow(
+                &self.channel_member,
+                Input::new(&self.channel_member).aria_label("Adicionar ao canal"),
+            ))
         });
         Some(
-            v_flex()
+            panel(cx)
                 .relative()
                 .w(px(chat.members_width))
                 .flex_shrink_0()
-                .h_full()
-                .border_l_1()
-                .border_color(cx.theme().border)
                 .child(list)
                 .children(add)
                 .child(resize_handle(Panel::Members, cx)),

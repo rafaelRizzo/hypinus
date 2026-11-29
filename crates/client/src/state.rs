@@ -51,9 +51,6 @@ pub struct Chat {
     pub highlight: Option<i64>,
     /// One item per message: only the visible ones are laid out.
     pub list: ListState,
-    /// Username to last read message of the current channel.
-    pub reads: HashMap<String, i64>,
-    pub member_count: i64,
     pub online: bool,
     pub replying: Option<Quote>,
     /// Message whose reaction bar is open.
@@ -127,6 +124,14 @@ pub struct Chat {
     pub members_open: bool,
     /// Limit of the next room, None for no limit.
     pub new_limit: Option<u32>,
+    /// Slow mode chosen in the channel settings, saved with them.
+    pub new_slow: u32,
+    /// When each channel in slow mode takes the next message.
+    pub slow_until: std::collections::HashMap<i64, Instant>,
+    /// Until when each (channel, topic, username) is shown as writing.
+    pub typing: std::collections::HashMap<(i64, Option<i64>, String), Instant>,
+    /// Where and when this member last announced to be writing.
+    pub typing_sent: Option<((i64, Option<i64>), Instant)>,
     /// When the last message sound played, so that a burst sounds once.
     pub last_sound: Option<Instant>,
     /// Microphones and speakers found, loaded when the account dialog opens.
@@ -168,8 +173,6 @@ impl Chat {
             cache: HashMap::new(),
             highlight: None,
             list: ListState::new(0, ListAlignment::Bottom, px(400.)),
-            reads: HashMap::new(),
-            member_count: 0,
             online: false,
             replying: None,
             picking: None,
@@ -212,6 +215,10 @@ impl Chat {
             members_width: settings::load().members_width,
             members_open: settings::load().members_open,
             new_limit: None,
+            new_slow: 0,
+            slow_until: Default::default(),
+            typing: Default::default(),
+            typing_sent: None,
             last_sound: None,
             audio_devices: (Vec::new(), Vec::new()),
             viewing: None,
@@ -443,13 +450,6 @@ impl Chat {
             .position(|m| m.attachments.iter().any(|a| a.id == attachment));
         if let Some(index) = row {
             self.list.splice(index..index + 1, 1);
-        }
-    }
-
-    pub fn read_by(&mut self, receipt: ReadReceipt) {
-        if receipt.channel_id == self.current {
-            let mark = self.reads.entry(receipt.username).or_default();
-            *mark = (*mark).max(receipt.last_read_id);
         }
     }
 
