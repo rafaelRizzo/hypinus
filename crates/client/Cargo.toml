@@ -13,7 +13,7 @@ gpui-kit = "0.11.0"
 hound = "3.5.1"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "webp"] }
 libwebrtc = "=0.4.2"
-livekit = { version = "=0.12.1", features = ["tokio"] }
+livekit = { version = "=0.12.1", features = ["tokio", "rustls-tls-native-roots"] }
 keyring = { version = "3", features = ["windows-native", "apple-native", "sync-secret-service"] }
 mime_guess = "2.0.5"
 notify-rust = "4.19.0"
