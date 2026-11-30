@@ -14,6 +14,7 @@ impl Hypinu {
         }
         chat.company = company;
         chat.server = None;
+        chat.direct = false;
         chat.current = 0;
         chat.channels.clear();
         chat.announcements.clear();
@@ -40,8 +41,22 @@ impl Hypinu {
     pub fn select_server(&mut self, server: i64, cx: &mut Context<Self>) {
         let Some(chat) = &mut self.chat else { return };
         chat.server = Some(server);
+        chat.direct = false;
         chat.server_people.clear();
         let first = chat.first_channel(Some(server)).unwrap_or(0);
+        self.show(first, None, cx);
+    }
+
+    /// Opens the direct messages, on the one with something to read when there is one.
+    pub fn select_direct(&mut self, cx: &mut Context<Self>) {
+        let Some(chat) = &mut self.chat else { return };
+        chat.direct = true;
+        let first = chat
+            .channels
+            .iter()
+            .find(|c| c.dm && c.unread > 0)
+            .or_else(|| chat.channels.iter().find(|c| c.dm))
+            .map_or(0, |c| c.id);
         self.show(first, None, cx);
     }
 

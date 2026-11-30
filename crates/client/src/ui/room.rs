@@ -5,6 +5,7 @@ use std::{collections::HashMap, sync::Arc};
 use gpui_kit::component::{
     WindowExt,
     menu::{DropdownMenu, PopupMenu, PopupMenuItem},
+    slider::Slider,
     switch::Switch,
 };
 
@@ -17,6 +18,10 @@ use crate::{
     actions::calls::InCall,
     call::{Peer, QUALITIES, ShareRequest, Source, SourceKind},
     media::fill,
+    ui::{
+        DIRECT_CALL,
+        motion::{appear, fade_in},
+    },
 };
 
 /// What the next share will send.
@@ -163,6 +168,18 @@ impl Hypinu {
             .icon(icon("phone-off"))
             .label("Sair")
             .on_click(cx.listener(|this, _, _, cx| this.leave_room(cx)));
+        let volume = cfg!(windows).then(|| {
+            h_flex()
+                .gap_2()
+                .px_2()
+                .items_center()
+                .child(icon("volume-2").size_4())
+                .child(
+                    div()
+                        .w(px(120.))
+                        .child(Slider::new(&self.volume).accessibility_label("Volume da chamada")),
+                )
+        });
         h_flex()
             .gap_2()
             .justify_center()
@@ -170,7 +187,21 @@ impl Hypinu {
             .child(mute)
             .child(deafen)
             .child(share)
+            .children(volume)
             .child(leave)
+    }
+
+    /// The watched screen over the whole monitor.
+    pub fn fullscreen_view(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
+        let call = self.chat.as_ref()?.call.as_ref().filter(|c| c.fullscreen)?;
+        let stage = self.stage(call, window, cx)?;
+        Some(
+            v_flex()
+                .size_full()
+                .items_center()
+                .justify_center()
+                .child(stage),
+        )
     }
 
     /// The shared screen being watched, as large as the space allows.
@@ -178,15 +209,26 @@ impl Hypinu {
         let owner = call.watching.clone()?;
         let view = window.viewport_size();
         // Sidebar, headers, people and controls take their share of the window.
-        let (used_width, used_height) = if call.theater {
+        let (used_width, used_height) = if call.fullscreen {
+            (0., 48.)
+        } else if call.theater {
             (48., 180.)
         } else {
             (348., 340.)
         };
-        let room = (
+        let mut room = (
             (f32::from(view.width) - used_width).max(200.),
             (f32::from(view.height) - used_height).max(150.),
         );
+        // Above a direct message the call has only part of the window.
+        let direct = self
+            .chat
+            .as_ref()
+            .and_then(|chat| chat.channel())
+            .is_some_and(|c| c.dm && c.id == call.channel);
+        if direct && !call.theater && !call.fullscreen {
+            room.1 = (f32::from(view.height) * DIRECT_CALL - 190.).max(100.);
+        }
         let picture = call.picture.as_ref().filter(|(name, _, _)| *name == owner);
         let content = match picture {
             Some((_, _, image)) => {
@@ -206,39 +248,62 @@ impl Hypinu {
                 .justify_center()
                 .child(spinner()),
         };
-        let others: Vec<_> = call
-            .peers
-            .iter()
-            .filter(|p| p.sharing && !p.me)
-            .enumerate()
-            .map(|(index, peer)| {
-                let name = peer.name.clone();
-                btn(("watch", index))
-                    .xsmall()
-                    .map(|b| {
-                        if peer.name == owner {
-                            b.primary()
+        let others: Vec<_> =
+            call.peers
+                .iter()
+                .filter(|p| p.sharing)
+                .enumerate()
+                .map(|(index, peer)| {
+                    let name = peer.name.clone();
+                    btn(("watch", index))
+                        .xsmall()
+                        .map(|b| {
+                            if peer.name == owner {
+                                b.primary()
+                            } else {
+                                b.secondary()
+                            }
+                        })
+                        .icon(icon("monitor"))
+                        .label(if peer.me {
+                            "Minha tela".to_string()
                         } else {
-                            b.secondary()
-                        }
-                    })
-                    .icon(icon("monitor"))
-                    .label(peer.name.clone())
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.watch_screen(name.clone(), cx)),
-                    )
-            })
-            .collect();
-        let expand = icon_button(
-            "theater",
-            if call.theater { "minimize" } else { "maximize" },
-            if call.theater {
-                "Voltar ao normal"
-            } else {
-                "Ampliar a tela"
-            },
-        )
-        .on_click(cx.listener(|this, _, _, cx| this.toggle_theater(cx)));
+                            peer.name.clone()
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.watch_screen(Some(name.clone()), cx)
+                        }))
+                })
+                .collect();
+        let expand = (!call.fullscreen).then(|| {
+            icon_button(
+                "theater",
+                if call.theater {
+                    "minimize"
+                } else {
+                    "rectangle-horizontal"
+                },
+                if call.theater {
+                    "Voltar ao normal"
+                } else {
+                    "Ampliar a tela"
+                },
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.toggle_theater(cx)))
+        });
+        let (symbol, label) = if call.fullscreen {
+            ("shrink", "Sair da tela cheia (Esc)")
+        } else {
+            ("fullscreen", "Tela cheia")
+        };
+        let fullscreen = icon_button("fullscreen", symbol, label)
+            .on_click(cx.listener(|this, _, window, cx| this.toggle_fullscreen(window, cx)));
+        let stop = btn("stop-watching")
+            .xsmall()
+            .danger()
+            .icon(icon("x"))
+            .label("Parar de assistir")
+            .on_click(cx.listener(|this, _, _, cx| this.watch_screen(None, cx)));
         Some(
             v_flex()
                 .items_center()
@@ -250,10 +315,61 @@ impl Hypinu {
                         .justify_center()
                         .items_center()
                         .children(others)
-                        .child(expand),
+                        .children(expand)
+                        .child(fullscreen)
+                        .child(stop),
                 )
                 .child(content),
         )
+    }
+
+    /// What is being shared, each waiting to be asked for. While watching, the
+    /// buttons over the picture switch between screens instead.
+    fn offers(&self, call: &InCall, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if call.watching.is_some() {
+            return Vec::new();
+        }
+        call.peers
+            .iter()
+            .filter(|p| p.sharing)
+            .enumerate()
+            .map(|(index, peer)| {
+                let name = peer.name.clone();
+                let (text, action) = if peer.me {
+                    (
+                        "Você está transmitindo sua tela".to_string(),
+                        "Ver minha tela",
+                    )
+                } else {
+                    (format!("{} está transmitindo", peer.name), "Assistir")
+                };
+                let theme = cx.theme();
+                let (surface, success) = (theme.muted, theme.success);
+                let card = h_flex()
+                    .gap_3()
+                    .px_4()
+                    .py_2()
+                    .items_center()
+                    .rounded_lg()
+                    .bg(surface)
+                    .child(icon("monitor-up").size_4().text_color(success))
+                    .child(div().text_sm().child(text))
+                    .child(
+                        btn(("offer", index))
+                            .small()
+                            .primary()
+                            .label(action)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.watch_screen(Some(name.clone()), cx)
+                            })),
+                    );
+                fade_in(
+                    ("offer-card", index),
+                    h_flex().justify_center().child(card),
+                    cx,
+                )
+            })
+            .collect()
     }
 
     /// What a room channel shows.
@@ -306,6 +422,8 @@ impl Hypinu {
         };
         let stage = self.stage(call, window, cx);
         let watching = stage.is_some();
+        let stage = stage.map(|stage| appear("watched-screen", stage, cx));
+        let offers = self.offers(call, cx);
         let tiles = call
             .peers
             .iter()
@@ -336,6 +454,7 @@ impl Hypinu {
                     .gap_3()
                     .children(connecting)
                     .children(stage)
+                    .children(offers)
                     .child(people),
             )
             .child(self.call_controls(call, cx))
@@ -345,7 +464,9 @@ impl Hypinu {
     pub fn call_panel(&self, chat: &Chat, cx: &mut Context<Self>) -> Option<Div> {
         let call = chat.call.as_ref()?;
         let (channel, company) = (call.channel, call.company);
-        let status = if call.connected {
+        let status = if call.sharing {
+            "Na sala, transmitindo"
+        } else if call.connected {
             "Na sala"
         } else {
             "Conectando..."

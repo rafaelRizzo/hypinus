@@ -23,6 +23,7 @@ use gpui_kit::{
     component::{
         TitleBar, WindowExt,
         input::{InputEvent, InputState, TextareaState},
+        slider::{SliderEvent, SliderState},
     },
     *,
 };
@@ -50,6 +51,8 @@ pub struct Hypinu {
     pub edit_title: Entity<InputState>,
     pub edit_description: Entity<InputState>,
     pub search: Entity<InputState>,
+    /// Volume of the calls, from 0 to 100.
+    pub volume: Entity<SliderState>,
     /// Search inside the conversation on screen.
     pub channel_search: Entity<InputState>,
     pub company_name: Entity<InputState>,
@@ -228,6 +231,21 @@ impl Hypinu {
         subscriptions.push(on_enter(&channel_member, window, cx, |this, window, cx| {
             this.add_channel_member(window, cx)
         }));
+        #[cfg(windows)]
+        let level = call::volume().unwrap_or(1.) * 100.;
+        #[cfg(not(windows))]
+        let level = 100.;
+        let volume = cx.new(|_| SliderState::new().default_value(level));
+        #[cfg(windows)]
+        subscriptions.push(cx.subscribe(&volume, |this, _, event: &SliderEvent, cx| {
+            let SliderEvent::Change(value) = event else {
+                return;
+            };
+            if let Err(error) = call::set_volume(value.end() / 100.) {
+                this.notice = format!("volume: {error}").into();
+                cx.notify();
+            }
+        }));
         // Before the focused field sees Ctrl+V: a copied picture is an attachment
         // wherever in the conversation the focus is.
         let app = cx.entity().downgrade();
@@ -256,6 +274,15 @@ impl Hypinu {
                     let close = escape && viewing && !window.has_active_dialog(cx);
                     if close {
                         this.close_viewer(cx);
+                    }
+                    let full = this
+                        .chat
+                        .as_ref()
+                        .and_then(|c| c.call.as_ref())
+                        .is_some_and(|c| c.fullscreen);
+                    if escape && !close && full {
+                        this.toggle_fullscreen(window, cx);
+                        return true;
                     }
                     close
                 })
@@ -287,6 +314,7 @@ impl Hypinu {
             edit_title,
             edit_description,
             search,
+            volume,
             channel_search,
             company_name,
             server_name,

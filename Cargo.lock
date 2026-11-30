@@ -3869,6 +3869,7 @@ dependencies = [
  "tungstenite 0.30.0",
  "ureq",
  "wasapi",
+ "windows 0.62.2",
 ]
 
 [[package]]

@@ -59,6 +59,24 @@ impl Hypinu {
             Net::Event(Event::BoardChanged) => self.load_board(cx),
             Net::Event(Event::AnnouncementsChanged) => self.load_announcements(cx),
             Net::Event(Event::VoiceChanged(state)) => {
+                // Someone started a call in a direct message.
+                let started = !chat.rooms.contains_key(&state.channel_id)
+                    && !state.participants.is_empty()
+                    && !state.participants.contains(&chat.member.username);
+                let caller = chat
+                    .channels
+                    .iter()
+                    .find(|c| started && c.dm && c.id == state.channel_id)
+                    .map(|c| c.name.clone());
+                if let Some(caller) = caller
+                    && chat.status != Status::Dnd
+                    && !chat.silenced(state.channel_id)
+                {
+                    sounds::play(Sound::Join);
+                    if cx.active_window().is_none() {
+                        notify::send(caller, "está te ligando".into(), cx);
+                    }
+                }
                 if state.participants.is_empty() {
                     chat.rooms.remove(&state.channel_id);
                 } else {
@@ -200,7 +218,12 @@ impl Hypinu {
             }
         } else {
             // Deleted, or this member was removed from it.
-            let first = chat.first_channel(chat.server).unwrap_or(0);
+            let first = if chat.direct {
+                chat.channels.iter().find(|c| c.dm).map(|c| c.id)
+            } else {
+                chat.first_channel(chat.server)
+            };
+            let first = first.unwrap_or(0);
             self.show(first, None, cx);
         }
     }
@@ -552,9 +575,11 @@ impl Hypinu {
             chat.members.clear();
         }
         chat.current = channel;
-        // A search result or a link may live on another server.
-        if let Some(server) = chat.channel().and_then(|c| c.server_id) {
-            chat.server = Some(server);
+        // A search result or a link may live on another server, or be a direct message.
+        if let Some(channel) = chat.channel() {
+            let server = channel.server_id;
+            chat.direct = channel.dm;
+            chat.server = server.or(chat.server);
         }
         chat.loading.history = false;
         chat.loading.board = false;

@@ -219,7 +219,9 @@ impl Hypinu {
             let until = std::time::Instant::now() + std::time::Duration::from_secs(60);
             chat.typing.insert((1, None, "bruno".into()), until);
         }
+        chat.direct = screen.starts_with("dm");
         chat.current = match screen.as_str() {
+            "dm" | "dmcall" => 5,
             "kanban" | "topic" => 3,
             "forum" => 4,
             _ => 1,
@@ -276,6 +278,22 @@ impl Hypinu {
             chat.insert(item);
         }
         chat.rooms.insert(7, vec!["bruno".into(), "carla".into()]);
+        // The direct message with a call: waiting to be answered, or answered.
+        if screen == "dm" {
+            chat.rooms.insert(5, vec!["bruno".into()]);
+        }
+        if screen == "dmcall" {
+            chat.rooms.insert(5, vec!["ana".into(), "bruno".into()]);
+            let peer = |name: &str, me| crate::call::Peer {
+                name: name.into(),
+                me,
+                muted: false,
+                speaking: !me,
+                sharing: false,
+            };
+            let peers = vec![peer("ana", true), peer("bruno", false)];
+            chat.call = Some(crate::actions::calls::InCall::demo(5, 1, "bruno", peers));
+        }
         if screen == "room" || screen == "incall" {
             chat.current = 7;
         }
@@ -293,7 +311,9 @@ impl Hypinu {
                 peer("carla", false, true, false, false),
             ];
             let mut call = crate::actions::calls::InCall::demo(7, 1, "Conversa", peers);
-            call.watching = Some("bruno".into());
+            call.watching = std::env::var_os("HYPINU_DEMO_OFFER")
+                .is_none()
+                .then(|| "bruno".into());
             // Point HYPINU_DEMO_FILE to a picture to stand for the shared screen.
             if let Some(picture) = std::env::var("HYPINU_DEMO_FILE")
                 .ok()

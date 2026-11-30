@@ -152,6 +152,9 @@ O servidor de mídia é o LiveKit, já incluído no `compose.yaml` (chaves no `.
 
 - microfone com cancelamento de eco e redução de ruído, silenciar o microfone ou a sala inteira;
 - compartilhar um monitor (com miniatura) ou uma janela em 720p 30, 1080p 30, 1080p 60, 1440p 30 ou 1440p 60 fps, nunca acima do tamanho da própria tela;
+- assistir uma transmissão só quando quiser (nada é recebido antes), ver a própria, parar de assistir e usar tela cheia (Esc sai);
+- volume da chamada (Windows), o mesmo do app no misturador de volume;
+- chamada também nas mensagens diretas, abertas pelo primeiro botão da coluna de servidores;
 - som do computador junto (Windows), excluindo o próprio app, para as vozes da sala não voltarem como eco;
 - microfone e saída escolhidos em **Minha conta**;
 - limite de pessoas opcional, escolhido ao criar a sala (2 a 25);

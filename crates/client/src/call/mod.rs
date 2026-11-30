@@ -4,6 +4,7 @@
 mod screen;
 mod system_audio;
 mod video;
+mod volume;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -18,6 +19,8 @@ use tokio::sync::mpsc;
 
 pub use screen::{Preview, QUALITIES, Quality, Source, SourceKind, preview, sources};
 pub use video::{Picture, Screens};
+#[cfg(windows)]
+pub use volume::{set_volume, volume};
 
 use crate::settings::{self, Devices};
 
@@ -35,6 +38,8 @@ pub enum Command {
     Share(ShareRequest),
     StopShare,
     Devices(Devices),
+    /// Whose shared screen to receive and draw, this member's own included.
+    Watch(Option<String>),
     Leave,
 }
 
@@ -123,6 +128,7 @@ fn failed(what: &str) -> impl Fn(&dyn std::fmt::Display) -> String {
 /// What is being shared right now. Dropping it stops the capture threads.
 struct Sharing {
     video: screen::Capture,
+    track: LocalVideoTrack,
     video_sid: TrackSid,
     audio: Option<(system_audio::Loopback, TrackSid)>,
 }
@@ -149,7 +155,7 @@ async fn start_sharing(
     let track = LocalVideoTrack::create_video_track("tela", source);
     let publication = participant
         .publish_track(
-            LocalTrack::Video(track),
+            LocalTrack::Video(track.clone()),
             screen::publish_options(request.quality),
         )
         .await
@@ -189,6 +195,7 @@ async fn start_sharing(
     Ok((
         Sharing {
             video: capture,
+            track,
             video_sid: publication.sid(),
             audio,
         },
@@ -231,6 +238,56 @@ fn peers(room: &Room, speaking: &HashSet<String>, muted: bool, sharing: bool) ->
         },
     );
     peers
+}
+
+/// Picture and sound of a shared screen: only received when asked to watch.
+fn of_screen(publication: &RemoteTrackPublication) -> bool {
+    matches!(
+        publication.source(),
+        TrackSource::Screenshare | TrackSource::ScreenshareAudio
+    )
+}
+
+fn choose(room: &Room, watched: Option<&str>) {
+    for participant in room.remote_participants().values() {
+        let identity = participant.identity().to_string();
+        let wanted = watched == Some(identity.as_str());
+        for publication in participant.track_publications().values() {
+            if of_screen(publication) {
+                publication.set_subscribed(wanted);
+            }
+        }
+    }
+}
+
+/// Draws this member's own screen only while they look at it: converting every
+/// frame costs processor.
+fn preview_own(
+    room: &Room,
+    task: &mut Option<tokio::task::JoinHandle<()>>,
+    sharing: Option<&Sharing>,
+    watched: Option<&str>,
+    screens: &Screens,
+    updates: &UnboundedSender<Update>,
+) {
+    let me = room.local_participant().identity().to_string();
+    match sharing.filter(|_| watched == Some(me.as_str())) {
+        Some(sharing) if task.is_none() => {
+            *task = Some(tokio::spawn(video::watch(
+                sharing.track.rtc_track(),
+                me,
+                screens.clone(),
+                updates.clone(),
+            )));
+        }
+        Some(_) => {}
+        None => {
+            if let Some(task) = task.take() {
+                task.abort();
+                screens.remove(&me);
+            }
+        }
+    }
 }
 
 /// Deafening stops what others send from arriving at all.
@@ -284,7 +341,11 @@ async fn session(
     let (mut muted, mut deaf) = (false, false);
     let mut speaking = HashSet::new();
     let mut sharing: Option<Sharing> = None;
-    let mut watching: HashMap<TrackSid, tokio::task::JoinHandle<()>> = HashMap::new();
+    let mut decoding: HashMap<TrackSid, tokio::task::JoinHandle<()>> = HashMap::new();
+    let mut watched: Option<String> = None;
+    let mut own = None;
+    // Screens already being shared wait for the member to choose.
+    choose(&room, None);
     tell(Update::Peers(peers(&room, &speaking, muted, false)));
     // In: others may now enter or leave.
     *turn = None;
@@ -302,6 +363,7 @@ async fn session(
                     hear(&room, !deaf);
                 }
                 Some(Command::Share(request)) => {
+                    preview_own(&room, &mut own, None, None, &screens, updates);
                     stop_sharing(&room, &mut sharing).await;
                     match start_sharing(&room, request).await {
                         Ok((started, warning)) => {
@@ -312,9 +374,11 @@ async fn session(
                         }
                         Err(error) => tell(Update::Notice(error)),
                     }
+                    preview_own(&room, &mut own, sharing.as_ref(), watched.as_deref(), &screens, updates);
                     tell(Update::Sharing(sharing.is_some()));
                 }
                 Some(Command::StopShare) => {
+                    preview_own(&room, &mut own, None, None, &screens, updates);
                     stop_sharing(&room, &mut sharing).await;
                     tell(Update::Sharing(false));
                 }
@@ -322,6 +386,11 @@ async fn session(
                     if let Err(error) = settings::switch(&audio, &devices) {
                         tell(Update::Notice(error));
                     }
+                }
+                Some(Command::Watch(owner)) => {
+                    watched = owner;
+                    choose(&room, watched.as_deref());
+                    preview_own(&room, &mut own, sharing.as_ref(), watched.as_deref(), &screens, updates);
                 }
             },
             event = events.recv() => match event {
@@ -331,6 +400,12 @@ async fn session(
                 }
                 Some(RoomEvent::ActiveSpeakersChanged { speakers }) => {
                     speaking = speakers.iter().map(|p| p.identity().to_string()).collect();
+                }
+                Some(RoomEvent::TrackPublished { publication, participant }) => {
+                    if of_screen(&publication) {
+                        let identity = participant.identity().to_string();
+                        publication.set_subscribed(watched.as_deref() == Some(identity.as_str()));
+                    }
                 }
                 Some(RoomEvent::TrackSubscribed { track, publication, participant }) => {
                     match track {
@@ -342,14 +417,14 @@ async fn session(
                                 screens.clone(),
                                 updates.clone(),
                             ));
-                            watching.insert(publication.sid(), task);
+                            decoding.insert(publication.sid(), task);
                         }
                         RemoteTrack::Audio(_) if deaf => publication.set_enabled(false),
                         RemoteTrack::Audio(_) => {}
                     }
                 }
                 Some(RoomEvent::TrackUnsubscribed { publication, participant, .. }) => {
-                    if let Some(task) = watching.remove(&publication.sid()) {
+                    if let Some(task) = decoding.remove(&publication.sid()) {
                         task.abort();
                         screens.remove(&participant.identity().to_string());
                         tell(Update::Frame);
@@ -368,7 +443,7 @@ async fn session(
 
     *turn = Some(DEVICE.lock().await);
     stop_sharing(&room, &mut sharing).await;
-    for task in watching.into_values() {
+    for task in decoding.into_values().chain(own) {
         task.abort();
     }
     let _ = room.close().await;
