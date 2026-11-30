@@ -1,10 +1,9 @@
 name: release
 
-# Every commit on main publishes the Windows app. Pull requests only build it, as a run artifact.
+# Every commit on main, a merged pull request included, publishes the Windows app.
 on:
   push:
     branches: [main]
-  pull_request:
 
 permissions:
   contents: write
@@ -27,14 +26,8 @@ jobs:
           Copy-Item target/release/hypinu-client.exe Hypinus-windows-x64.exe
           $hash = (Get-FileHash Hypinus-windows-x64.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  Hypinus-windows-x64.exe" | Out-File Hypinus-windows-x64.exe.sha256 -Encoding ascii
-      - if: github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: Hypinus-windows-x64
-          path: Hypinus-windows-x64.exe*
       # shortcut: the patch number is the run number, bump major.minor here by hand.
       - name: Publish
-        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: v0.1.${{ github.run_number }}

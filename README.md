@@ -25,7 +25,7 @@ Na primeira execução o app se instala para o usuário em `%LOCALAPPDATA%\Progr
 
 Na tela de entrada, informe no campo **Servidor** o endereço `https://` da sua instalação. O último usado fica lembrado.
 
-Cada push na `main` publica uma versão `v0.1.N`, onde `N` é o número da execução no GitHub Actions. Pull requests só compilam o `.exe`, que fica anexado à execução. Quando há versão nova, o app mostra **Baixar** na barra de título: baixe, feche o app e execute o arquivo baixado, que atualiza a cópia instalada.
+Cada push na `main` publica uma versão `v0.1.N`, onde `N` é o número da execução no GitHub Actions. Pull requests não geram release: só rodam o CI. Quando há versão nova, o app mostra **Baixar** na barra de título: baixe, feche o app e execute o arquivo baixado, que atualiza a cópia instalada.
 
 ## Estrutura
 
