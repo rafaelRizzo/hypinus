@@ -2,7 +2,12 @@
 //! download can be deleted. Running a newer download updates the installed copy.
 //! Only builds made by the release workflow do it.
 
-use std::{env, fs, io, os::windows::process::CommandExt, path::Path, process::Command};
+use std::{
+    env, fs, io,
+    os::windows::process::CommandExt,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 use crate::update::{VERSION, newer};
 
@@ -74,23 +79,37 @@ fn replace(source: &Path, target: &Path) -> io::Result<()> {
         }
         return Err(error);
     }
+    // The copy keeps the "downloaded from the internet" mark, which would make
+    // every launch from the shortcut ask again about a file already allowed.
+    let _ = fs::remove_file(mark(target));
     Ok(())
+}
+
+fn mark(file: &Path) -> PathBuf {
+    let mut stream = file.as_os_str().to_owned();
+    stream.push(":Zone.Identifier");
+    stream.into()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{fs, replace};
+    use super::{fs, mark, replace};
 
     #[test]
     fn replaces_and_restores_on_failure() {
         let folder = std::env::temp_dir().join(format!("hypinus-install-{}", std::process::id()));
-        let (source, target) = (folder.join("new.exe"), folder.join("app").join("Hypinus.exe"));
+        let (source, target) = (
+            folder.join("new.exe"),
+            folder.join("app").join("Hypinus.exe"),
+        );
         fs::create_dir_all(&folder).unwrap();
         fs::write(&source, "1").unwrap();
         replace(&source, &target).unwrap();
         fs::write(&source, "2").unwrap();
+        fs::write(mark(&source), "[ZoneTransfer]\r\nZoneId=3").unwrap();
         replace(&source, &target).unwrap();
         assert_eq!(fs::read_to_string(&target).unwrap(), "2");
+        assert!(!mark(&target).exists());
         assert!(replace(&folder.join("missing"), &target).is_err());
         assert_eq!(fs::read_to_string(&target).unwrap(), "2");
         fs::remove_dir_all(folder).unwrap();
