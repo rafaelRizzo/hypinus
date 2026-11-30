@@ -286,10 +286,12 @@ impl Hypinu {
             chat.rooms.insert(5, vec!["ana".into(), "bruno".into()]);
             let peer = |name: &str, me| crate::call::Peer {
                 name: name.into(),
+                person: name.into(),
                 me,
                 muted: false,
                 speaking: !me,
                 sharing: false,
+                sound: false,
             };
             let peers = vec![peer("ana", true), peer("bruno", false)];
             chat.call = Some(crate::actions::calls::InCall::demo(5, 1, "bruno", peers));
@@ -300,10 +302,12 @@ impl Hypinu {
         if screen == "incall" {
             let peer = |name: &str, me, muted, speaking, sharing| crate::call::Peer {
                 name: name.into(),
+                person: name.into(),
                 me,
                 muted,
                 speaking,
                 sharing,
+                sound: sharing,
             };
             let peers = vec![
                 peer("ana", true, false, false, false),
@@ -426,6 +430,7 @@ impl Hypinu {
         }
 
         self.chat = Some(chat);
+        self.add_volumes(cx);
         cx.notify();
         true
     }

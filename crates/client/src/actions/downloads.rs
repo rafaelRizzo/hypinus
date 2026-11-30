@@ -133,8 +133,8 @@ impl Hypinu {
         self.save_preference(cx, |saved| saved.ask_where = on);
     }
 
-    pub fn set_minimize_on_close(&mut self, on: bool, cx: &mut Context<Self>) {
-        self.save_preference(cx, |saved| saved.minimize_on_close = on);
+    pub fn set_close_to_tray(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.save_preference(cx, |saved| saved.close_to_tray = on);
     }
 
     pub fn save_preference(

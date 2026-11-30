@@ -4,8 +4,8 @@ use std::{collections::HashMap, sync::Arc};
 
 use gpui_kit::component::{
     WindowExt,
-    menu::{DropdownMenu, PopupMenu, PopupMenuItem},
-    slider::Slider,
+    menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem},
+    slider::{Slider, SliderState},
     switch::Switch,
 };
 
@@ -18,6 +18,7 @@ use crate::{
     actions::calls::InCall,
     call::{Peer, QUALITIES, ShareRequest, Source, SourceKind},
     media::fill,
+    settings,
     ui::{
         DIRECT_CALL,
         motion::{appear, fade_in},
@@ -63,8 +64,66 @@ fn control(id: &'static str, symbol: &str, label: &'static str, on: bool, cx: &A
     }
 }
 
+/// How loud one voice or screen is played.
+fn volume(symbol: &str, label: String, state: &Entity<SliderState>) -> Div {
+    h_flex()
+        .gap_2()
+        .items_center()
+        .child(icon(symbol).size_3())
+        .child(
+            div()
+                .w(px(120.))
+                .child(Slider::new(state).accessibility_label(label)),
+        )
+}
+
+/// Right click on someone of the call this member is in: how loud to play them.
+pub fn with_volume_menu(row: Stateful<Div>, call: Option<&InCall>, name: &str) -> AnyElement {
+    let Some(call) = call else {
+        return row.into_any_element();
+    };
+    let Some(peer) = call.peers.iter().find(|p| p.name == name) else {
+        return row.into_any_element();
+    };
+    let slider = |stream| {
+        let key = settings::volume_key(&peer.person, stream);
+        call.volumes.get(&key).map(|(state, _)| state.clone())
+    };
+    // Nobody has a slider for themselves.
+    let Some(voice) = slider(false) else {
+        return row.into_any_element();
+    };
+    let screen = peer.sound.then(|| slider(true)).flatten();
+    let name = name.to_string();
+    row.context_menu(move |menu: PopupMenu, _, _| {
+        let item = |symbol: &'static str, label: String, state: Entity<SliderState>| {
+            PopupMenuItem::element(move |_, _| {
+                // Dragging is not choosing the item, which would close the menu.
+                volume(symbol, label.clone(), &state)
+                    .py_2()
+                    .pr_2()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            })
+        };
+        let menu = menu.label(name.clone()).item(item(
+            "volume-2",
+            format!("Volume de {name}"),
+            voice.clone(),
+        ));
+        match &screen {
+            Some(screen) => menu.item(item(
+                "monitor",
+                format!("Volume da tela de {name}"),
+                screen.clone(),
+            )),
+            None => menu,
+        }
+    })
+    .into_any_element()
+}
+
 /// One person of the room, with a ring while speaking.
-fn tile(peer: &Peer, size: f32, cx: &App) -> Div {
+fn tile(peer: &Peer, size: f32, cx: &App) -> Stateful<Div> {
     let theme = cx.theme();
     let ring = if peer.speaking {
         theme.success
@@ -77,6 +136,7 @@ fn tile(peer: &Peer, size: f32, cx: &App) -> Div {
         peer.name.clone()
     };
     v_flex()
+        .id(SharedString::from(format!("peer-{}", peer.name)))
         .items_center()
         .gap_2()
         .p_2()
@@ -168,18 +228,6 @@ impl Hypinu {
             .icon(icon("phone-off"))
             .label("Sair")
             .on_click(cx.listener(|this, _, _, cx| this.leave_room(cx)));
-        let volume = cfg!(windows).then(|| {
-            h_flex()
-                .gap_2()
-                .px_2()
-                .items_center()
-                .child(icon("volume-2").size_4())
-                .child(
-                    div()
-                        .w(px(120.))
-                        .child(Slider::new(&self.volume).accessibility_label("Volume da chamada")),
-                )
-        });
         h_flex()
             .gap_2()
             .justify_center()
@@ -187,7 +235,6 @@ impl Hypinu {
             .child(mute)
             .child(deafen)
             .child(share)
-            .children(volume)
             .child(leave)
     }
 
@@ -211,8 +258,6 @@ impl Hypinu {
         // Sidebar, headers, people and controls take their share of the window.
         let (used_width, used_height) = if call.fullscreen {
             (0., 48.)
-        } else if call.theater {
-            (48., 180.)
         } else {
             (348., 340.)
         };
@@ -226,7 +271,7 @@ impl Hypinu {
             .as_ref()
             .and_then(|chat| chat.channel())
             .is_some_and(|c| c.dm && c.id == call.channel);
-        if direct && !call.theater && !call.fullscreen {
+        if direct && !call.fullscreen {
             room.1 = (f32::from(view.height) * DIRECT_CALL - 190.).max(100.);
         }
         let picture = call.picture.as_ref().filter(|(name, _, _)| *name == owner);
@@ -275,22 +320,13 @@ impl Hypinu {
                         }))
                 })
                 .collect();
-        let expand = (!call.fullscreen).then(|| {
-            icon_button(
-                "theater",
-                if call.theater {
-                    "minimize"
-                } else {
-                    "rectangle-horizontal"
-                },
-                if call.theater {
-                    "Voltar ao normal"
-                } else {
-                    "Ampliar a tela"
-                },
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.toggle_theater(cx)))
-        });
+        // Only a screen of someone else that comes with sound.
+        let sound = call
+            .peers
+            .iter()
+            .find(|p| p.name == owner && p.sound && !p.me)
+            .and_then(|p| call.volumes.get(&settings::volume_key(&p.person, true)))
+            .map(|(state, _)| volume("monitor", format!("Volume da tela de {owner}"), state));
         let (symbol, label) = if call.fullscreen {
             ("shrink", "Sair da tela cheia (Esc)")
         } else {
@@ -315,7 +351,7 @@ impl Hypinu {
                         .justify_center()
                         .items_center()
                         .children(others)
-                        .children(expand)
+                        .children(sound)
                         .child(fullscreen)
                         .child(stop),
                 )
@@ -349,6 +385,7 @@ impl Hypinu {
                     .gap_3()
                     .px_4()
                     .py_2()
+                    .pr_2()
                     .items_center()
                     .rounded_lg()
                     .bg(surface)
@@ -424,10 +461,10 @@ impl Hypinu {
         let watching = stage.is_some();
         let stage = stage.map(|stage| appear("watched-screen", stage, cx));
         let offers = self.offers(call, cx);
-        let tiles = call
-            .peers
-            .iter()
-            .map(|peer| tile(peer, if watching { 36. } else { 72. }, cx));
+        let tiles = call.peers.iter().map(|peer| {
+            let card = tile(peer, if watching { 36. } else { 72. }, cx);
+            with_volume_menu(card, Some(call), &peer.name)
+        });
         let people = h_flex()
             .flex_wrap()
             .justify_center()

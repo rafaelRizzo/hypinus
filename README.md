@@ -15,7 +15,7 @@ Pense num Discord privado, no modelo do TeamSpeak: **o aplicativo é público, o
 
 As contas são independentes: a de um servidor não vale em outro, e os dados ficam só na máquina de quem hospeda.
 
-Em **Minha conta**, **Janela**, ligue **Minimizar ao fechar** para o X só minimizar o app. Para sair de verdade, use **Fechar o app** no mesmo lugar.
+Em **Minha conta**, **Janela**, a opção **Ir para a bandeja ao fechar** (ligada por padrão) faz o X esconder o app ao lado do relógio. Clique no ícone para abrir. Para sair de verdade, use **Sair** no menu do ícone ou **Fechar o app** na conta.
 
 ## Baixar (Windows)
 

@@ -5,3 +5,9 @@ target
 *.dump
 *.gpg
 senha.txt
+
+**/id_rsa*
+**/id_ed25519*
+**/*.pem
+**/*.key
+**/*.ppk

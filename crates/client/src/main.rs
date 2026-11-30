@@ -7,6 +7,8 @@ mod call;
 mod demo;
 #[cfg(windows)]
 mod install;
+#[cfg(windows)]
+mod instance;
 mod media;
 mod net;
 mod notify;
@@ -15,6 +17,8 @@ mod settings;
 mod sounds;
 mod state;
 mod sync;
+#[cfg(windows)]
+mod tray;
 mod ui;
 mod update;
 
@@ -23,7 +27,6 @@ use gpui_kit::{
     component::{
         TitleBar, WindowExt,
         input::{InputEvent, InputState, TextareaState},
-        slider::{SliderEvent, SliderState},
     },
     *,
 };
@@ -51,8 +54,6 @@ pub struct Hypinu {
     pub edit_title: Entity<InputState>,
     pub edit_description: Entity<InputState>,
     pub search: Entity<InputState>,
-    /// Volume of the calls, from 0 to 100.
-    pub volume: Entity<SliderState>,
     /// Search inside the conversation on screen.
     pub channel_search: Entity<InputState>,
     pub company_name: Entity<InputState>,
@@ -231,21 +232,6 @@ impl Hypinu {
         subscriptions.push(on_enter(&channel_member, window, cx, |this, window, cx| {
             this.add_channel_member(window, cx)
         }));
-        #[cfg(windows)]
-        let level = call::volume().unwrap_or(1.) * 100.;
-        #[cfg(not(windows))]
-        let level = 100.;
-        let volume = cx.new(|_| SliderState::new().default_value(level));
-        #[cfg(windows)]
-        subscriptions.push(cx.subscribe(&volume, |this, _, event: &SliderEvent, cx| {
-            let SliderEvent::Change(value) = event else {
-                return;
-            };
-            if let Err(error) = call::set_volume(value.end() / 100.) {
-                this.notice = format!("volume: {error}").into();
-                cx.notify();
-            }
-        }));
         // Before the focused field sees Ctrl+V: a copied picture is an attachment
         // wherever in the conversation the focus is.
         let app = cx.entity().downgrade();
@@ -314,7 +300,6 @@ impl Hypinu {
             edit_title,
             edit_description,
             search,
-            volume,
             channel_search,
             company_name,
             server_name,
@@ -502,9 +487,13 @@ fn main() {
     if install::hand_over() {
         return;
     }
+    #[cfg(windows)]
+    let Some(mut shown) = instance::claim() else {
+        return;
+    };
     gpui_kit::application()
         .with_assets(gpui_kit::assets::AllAssets)
-        .run(|cx| {
+        .run(move |cx| {
             gpui_kit::init(cx);
             ui::theme::apply(cx);
             cx.on_window_closed(|cx, _| {
@@ -541,8 +530,11 @@ fn main() {
                     let stay = signed
                         .upgrade()
                         .is_some_and(|app| app.read(cx).chat.is_some())
-                        && settings::load().minimize_on_close;
+                        && settings::load().close_to_tray;
                     if stay {
+                        #[cfg(windows)]
+                        tray::hide(window);
+                        #[cfg(not(windows))]
                         window.minimize_window();
                     }
                     !stay
@@ -550,6 +542,16 @@ fn main() {
                 app
             })
             .expect("failed to open window");
+            #[cfg(windows)]
+            {
+                tray::create(cx);
+                cx.spawn(async move |cx| {
+                    while shown.next().await.is_some() {
+                        cx.update(tray::show);
+                    }
+                })
+                .detach();
+            }
             cx.activate(true);
         });
 }

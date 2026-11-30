@@ -4,7 +4,6 @@
 mod screen;
 mod system_audio;
 mod video;
-mod volume;
 
 use std::{
     collections::{HashMap, HashSet},
@@ -13,14 +12,15 @@ use std::{
 };
 
 use futures::channel::mpsc::UnboundedSender;
-use libwebrtc::audio_source::{AudioSourceOptions, native::NativeAudioSource};
+use libwebrtc::{
+    audio_source::{AudioSourceOptions, native::NativeAudioSource},
+    audio_track::RtcAudioTrack,
+};
 use livekit::{PlatformAudio, prelude::*};
 use tokio::sync::mpsc;
 
 pub use screen::{Preview, QUALITIES, Quality, Source, SourceKind, preview, sources};
 pub use video::{Picture, Screens};
-#[cfg(windows)]
-pub use volume::{set_volume, volume};
 
 use crate::settings::{self, Devices};
 
@@ -40,16 +40,22 @@ pub enum Command {
     Devices(Devices),
     /// Whose shared screen to receive and draw, this member's own included.
     Watch(Option<String>),
+    /// How loud one voice or screen is played, from 0 to 1, by `settings::volume_key`.
+    Volume(String, f32),
     Leave,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Peer {
     pub name: String,
+    /// Who this is even after changing names, see `person`.
+    pub person: String,
     pub me: bool,
     pub muted: bool,
     pub speaking: bool,
     pub sharing: bool,
+    /// The shared screen comes with sound.
+    pub sound: bool,
 }
 
 pub enum Update {
@@ -98,7 +104,13 @@ impl Drop for Call {
 static DEVICE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 type Turn = Option<tokio::sync::MutexGuard<'static, ()>>;
 
-pub fn join(url: String, token: String, updates: UnboundedSender<Update>) -> Call {
+/// `volumes` is what was chosen before for the people of this server.
+pub fn join(
+    url: String,
+    token: String,
+    volumes: HashMap<String, f32>,
+    updates: UnboundedSender<Update>,
+) -> Call {
     let (commands, received) = mpsc::unbounded_channel();
     let screens = Screens::default();
     let shared = screens.clone();
@@ -110,9 +122,9 @@ pub fn join(url: String, token: String, updates: UnboundedSender<Update>) -> Cal
         // Outlives the session: the audio is released inside it.
         let mut turn = None;
         let ended = match runtime {
-            Ok(runtime) => {
-                runtime.block_on(session(url, token, received, &updates, shared, &mut turn))
-            }
+            Ok(runtime) => runtime.block_on(session(
+                url, token, volumes, received, &updates, shared, &mut turn,
+            )),
             Err(error) => Err(error.to_string()),
         };
         let _ = updates.unbounded_send(Update::Ended(ended.err()));
@@ -203,6 +215,17 @@ async fn start_sharing(
     ))
 }
 
+/// The member id the server put in the token, marked so as not to pass for a name.
+/// An older server sends none: the name is what is left.
+fn person(participant: &RemoteParticipant) -> String {
+    let id = participant.metadata();
+    if id.is_empty() {
+        participant.identity().to_string()
+    } else {
+        format!("#{id}")
+    }
+}
+
 /// Who is in the room, this member first, then by name.
 fn peers(room: &Room, speaking: &HashSet<String>, muted: bool, sharing: bool) -> Vec<Peer> {
     let me = room.local_participant().identity().to_string();
@@ -220,8 +243,12 @@ fn peers(room: &Room, speaking: &HashSet<String>, muted: bool, sharing: bool) ->
                 sharing: publications
                     .values()
                     .any(|p| p.source() == TrackSource::Screenshare),
+                sound: publications
+                    .values()
+                    .any(|p| p.source() == TrackSource::ScreenshareAudio),
                 speaking: speaking.contains(&name),
                 me: false,
+                person: person(participant),
                 name,
             }
         })
@@ -234,6 +261,8 @@ fn peers(room: &Room, speaking: &HashSet<String>, muted: bool, sharing: bool) ->
             me: true,
             muted,
             sharing,
+            sound: false,
+            person: me.clone(),
             name: me,
         },
     );
@@ -290,6 +319,35 @@ fn preview_own(
     }
 }
 
+/// Plays a remote voice or screen as loud as the member chose for it.
+fn level(
+    track: &RtcAudioTrack,
+    source: TrackSource,
+    owner: &RemoteParticipant,
+    volumes: &HashMap<String, f32>,
+) {
+    let stream = source == TrackSource::ScreenshareAudio;
+    if let Some(volume) = volumes.get(&settings::volume_key(&person(owner), stream)) {
+        track.set_volume((*volume).into());
+    }
+}
+
+/// The same for everything already arriving.
+fn levels(room: &Room, volumes: &HashMap<String, f32>) {
+    for participant in room.remote_participants().values() {
+        for publication in participant.track_publications().values() {
+            if let Some(RemoteTrack::Audio(track)) = publication.track() {
+                level(
+                    &track.rtc_track(),
+                    publication.source(),
+                    participant,
+                    volumes,
+                );
+            }
+        }
+    }
+}
+
 /// Deafening stops what others send from arriving at all.
 fn hear(room: &Room, hear: bool) {
     for participant in room.remote_participants().values() {
@@ -304,6 +362,7 @@ fn hear(room: &Room, hear: bool) {
 async fn session(
     url: String,
     token: String,
+    mut volumes: HashMap<String, f32>,
     mut commands: mpsc::UnboundedReceiver<Command>,
     updates: &UnboundedSender<Update>,
     screens: Screens,
@@ -357,6 +416,10 @@ async fn session(
                 Some(Command::Mute(mute)) => {
                     muted = mute;
                     if mute { microphone.mute() } else { microphone.unmute() }
+                }
+                Some(Command::Volume(key, volume)) => {
+                    volumes.insert(key, volume);
+                    levels(&room, &volumes);
                 }
                 Some(Command::Deafen(deafen)) => {
                     deaf = deafen;
@@ -419,8 +482,12 @@ async fn session(
                             ));
                             decoding.insert(publication.sid(), task);
                         }
-                        RemoteTrack::Audio(_) if deaf => publication.set_enabled(false),
-                        RemoteTrack::Audio(_) => {}
+                        RemoteTrack::Audio(track) => {
+                            level(&track.rtc_track(), publication.source(), &participant, &volumes);
+                            if deaf {
+                                publication.set_enabled(false);
+                            }
+                        }
                     }
                 }
                 Some(RoomEvent::TrackUnsubscribed { publication, participant, .. }) => {
@@ -487,7 +554,7 @@ mod live {
 
     fn enter(identity: &str, room: &str) -> (Call, UnboundedReceiver<Update>) {
         let (updates, received) = unbounded();
-        let call = join(URL.into(), token(identity, room), updates);
+        let call = join(URL.into(), token(identity, room), HashMap::new(), updates);
         // Nothing of this machine is heard while testing.
         call.send(Command::Mute(true));
         call.send(Command::Deafen(true));
@@ -807,7 +874,7 @@ mod live {
     fn is_removed_when_access_ends() {
         let token = std::env::var("HYPINU_E2E_TOKEN").expect("a token");
         let (updates, mut received) = unbounded();
-        let call = join(URL.into(), token, updates);
+        let call = join(URL.into(), token, HashMap::new(), updates);
         call.send(Command::Mute(true));
         call.send(Command::Deafen(true));
         let deadline = Instant::now() + Duration::from_secs(45);

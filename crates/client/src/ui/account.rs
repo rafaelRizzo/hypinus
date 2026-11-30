@@ -360,10 +360,10 @@ impl Hypinu {
             .checked(saved.ask_where)
             .on_click(cx.listener(|this, on: &bool, _, cx| this.set_ask_where(*on, cx)));
 
-        let minimize = Switch::new("minimize-on-close")
+        let tray = Switch::new("close-to-tray")
             .cursor_pointer()
-            .checked(saved.minimize_on_close)
-            .on_click(cx.listener(|this, on: &bool, _, cx| this.set_minimize_on_close(*on, cx)));
+            .checked(saved.close_to_tray)
+            .on_click(cx.listener(|this, on: &bool, _, cx| this.set_close_to_tray(*on, cx)));
         // With the switch on, the close button of the window no longer quits.
         let quit = btn("quit")
             .w(px(CONTROL_WIDTH))
@@ -475,9 +475,9 @@ impl Hypinu {
             Setting::new(APPEARANCE, "Tema", "Cores do aplicativo", themes),
             Setting::new(
                 WINDOW,
-                "Minimizar ao fechar",
-                "O X mantém o app aberto na barra de tarefas",
-                minimize,
+                "Ir para a bandeja ao fechar",
+                "O X mantém o app aberto ao lado do relógio",
+                tray,
             ),
             Setting::new(WINDOW, "Encerrar", "Sai sem desconectar a conta", quit),
         ]

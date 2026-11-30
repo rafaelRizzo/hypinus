@@ -1,9 +1,12 @@
 //! Entering and leaving rooms, sharing the screen and choosing audio devices.
 
-use std::sync::Arc;
+use std::{collections::HashMap, sync::Arc};
 
 use futures::{StreamExt, channel::mpsc};
-use gpui_kit::*;
+use gpui_kit::{
+    component::slider::{SliderEvent, SliderState},
+    *,
+};
 use protocol::*;
 
 use crate::{
@@ -20,6 +23,8 @@ pub struct InCall {
     pub name: String,
     pub handle: call::Call,
     pub peers: Vec<Peer>,
+    /// Volume sliders of the others, from 0 to 100, by `settings::volume_key`.
+    pub volumes: HashMap<String, (Entity<SliderState>, Subscription)>,
     pub connected: bool,
     pub muted: bool,
     pub deaf: bool,
@@ -28,8 +33,6 @@ pub struct InCall {
     pub watching: Option<String>,
     /// The picture being drawn, with whose it is and which frame.
     pub picture: Option<(String, u64, Arc<RenderImage>)>,
-    /// The stage takes the whole window.
-    pub theater: bool,
     /// The whole monitor was asked for, to be given back when the watching ends.
     pub fullscreen: bool,
     _updates: Task<()>,
@@ -45,13 +48,13 @@ impl InCall {
             name: name.into(),
             handle: call::Call::idle(),
             peers,
+            volumes: HashMap::new(),
             connected: true,
             muted: false,
             deaf: false,
             sharing: false,
             watching: None,
             picture: None,
-            theater: false,
             fullscreen: false,
             _updates: Task::ready(()),
         }
@@ -115,7 +118,12 @@ impl Hypinu {
             return;
         }
         let (sender, mut receiver) = mpsc::unbounded();
-        let handle = call::join(token.url, token.token, sender);
+        let volumes = self
+            .chat
+            .as_ref()
+            .and_then(|chat| settings::load().volumes_per_server.remove(chat.api.base()))
+            .unwrap_or_default();
+        let handle = call::join(token.url, token.token, volumes, sender);
         let updates = cx.spawn(async move |this, cx| {
             while let Some(update) = receiver.next().await {
                 if this
@@ -133,13 +141,13 @@ impl Hypinu {
                 name,
                 handle,
                 peers: Vec::new(),
+                volumes: HashMap::new(),
                 connected: false,
                 muted: false,
                 deaf: false,
                 sharing: false,
                 watching: None,
                 picture: None,
-                theater: false,
                 fullscreen: false,
                 _updates: updates,
             });
@@ -180,6 +188,7 @@ impl Hypinu {
                     }
                 }
                 call.peers = peers;
+                self.add_volumes(cx);
             }
             Update::Sharing(sharing) => call.sharing = sharing,
             Update::Frame => {
@@ -202,6 +211,54 @@ impl Hypinu {
                 if let Some(reason) = reason {
                     self.notice = reason.into();
                 }
+            }
+        }
+        cx.notify();
+    }
+
+    /// A voice slider and a screen slider for whoever does not have them yet.
+    pub fn add_volumes(&mut self, cx: &mut Context<Self>) {
+        let Some(chat) = &mut self.chat else { return };
+        let saved = settings::load()
+            .volumes_per_server
+            .remove(chat.api.base())
+            .unwrap_or_default();
+        let Some(call) = &mut chat.call else { return };
+        for peer in call.peers.iter().filter(|p| !p.me) {
+            for stream in [false, true] {
+                let key = settings::volume_key(&peer.person, stream);
+                call.volumes.entry(key.clone()).or_insert_with(|| {
+                    let level = saved.get(&key).copied().unwrap_or(1.) * 100.;
+                    let slider = cx.new(|_| SliderState::new().default_value(level));
+                    let changed = cx.subscribe(&slider, move |this, _, event: &SliderEvent, cx| {
+                        this.set_volume(&key, event, cx)
+                    });
+                    (slider, changed)
+                });
+            }
+        }
+    }
+
+    /// Heard while dragging, saved when let go.
+    fn set_volume(&mut self, key: &str, event: &SliderEvent, cx: &mut Context<Self>) {
+        let (value, done) = match event {
+            SliderEvent::Change(value) => (value, false),
+            SliderEvent::Release(value) => (value, true),
+        };
+        let level = value.end() / 100.;
+        if let Some(call) = self.call_mut() {
+            call.handle.send(Command::Volume(key.to_string(), level));
+        }
+        if done {
+            let Some(chat) = &self.chat else { return };
+            let mut saved = settings::load();
+            saved
+                .volumes_per_server
+                .entry(chat.api.base().to_string())
+                .or_default()
+                .insert(key.to_string(), level);
+            if let Err(error) = settings::save(&saved) {
+                self.notice = error.into();
             }
         }
         cx.notify();
@@ -286,7 +343,6 @@ impl Hypinu {
     pub fn watch_screen(&mut self, owner: Option<String>, cx: &mut Context<Self>) {
         if let Some(call) = self.call_mut() {
             if owner.is_none() {
-                call.theater = false;
                 if std::mem::take(&mut call.fullscreen) {
                     end_fullscreen(cx);
                 }
@@ -301,13 +357,6 @@ impl Hypinu {
             call.watching = owner;
         }
         self.draw_frame(cx);
-        cx.notify();
-    }
-
-    pub fn toggle_theater(&mut self, cx: &mut Context<Self>) {
-        if let Some(call) = self.call_mut() {
-            call.theater = !call.theater;
-        }
         cx.notify();
     }
 

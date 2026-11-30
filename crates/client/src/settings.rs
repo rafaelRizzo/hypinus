@@ -37,6 +37,9 @@ pub struct Devices {
 #[serde(default)]
 pub struct Settings {
     pub devices: Devices,
+    /// How loud each person is played, from 0 to 1, by server address and then by
+    /// `volume_key`.
+    pub volumes_per_server: HashMap<String, HashMap<String, f32>>,
     /// Sounds of new messages and of the rooms.
     pub sounds: bool,
     /// `None` is the Downloads folder of the system.
@@ -57,14 +60,15 @@ pub struct Settings {
     pub servers: Vec<String>,
     /// Light theme instead of the dark one.
     pub light: bool,
-    /// Closing the window only minimizes it, while signed in.
-    pub minimize_on_close: bool,
+    /// Closing the window keeps the app in the tray, while signed in.
+    pub close_to_tray: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
         Self {
             devices: Devices::default(),
+            volumes_per_server: HashMap::new(),
             sounds: true,
             download_dir: None,
             ask_where: false,
@@ -76,7 +80,7 @@ impl Default for Settings {
             server: None,
             servers: Vec::new(),
             light: false,
-            minimize_on_close: false,
+            close_to_tray: true,
         }
     }
 }
@@ -89,6 +93,15 @@ impl Settings {
             .filter(|folder| folder.is_dir())
             .or_else(dirs::download_dir)
             .unwrap_or_else(std::env::temp_dir)
+    }
+}
+
+/// The voice of someone and the sound of their screen have separate volumes.
+pub fn volume_key(person: &str, stream: bool) -> String {
+    if stream {
+        format!("{person}/tela")
+    } else {
+        person.to_string()
     }
 }
 

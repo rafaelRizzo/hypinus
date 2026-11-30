@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/protocol", "crates/server", "crates/client"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -15,6 +16,11 @@ serde_json = "1"
 # UI crates are unusably slow unoptimized
 [profile.dev.package."*"]
 opt-level = 2
+
+# Copies with one addition: the volume of each remote audio track. See vendor/README.md.
+[patch.crates-io]
+libwebrtc = { path = "vendor/libwebrtc" }
+webrtc-sys = { path = "vendor/webrtc-sys" }
 
 [profile.release]
 lto = "thin"

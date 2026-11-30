@@ -28,15 +28,16 @@ ureq = { version = "3.5.2", features = ["json", "platform-verifier"] }
 # Sound of the computer while sharing the screen, leaving out the app itself.
 [target.'cfg(windows)'.dependencies]
 wasapi = "0.28"
-# Volume of the app in the Windows mixer. Same version `wasapi` already builds.
+# Single instance and hiding the window. Same version `wasapi` already builds.
 windows = { version = "0.62", features = [
-    "Win32_Media_Audio",
-    "Win32_System_Com",
-    "Win32_System_Com_StructuredStorage",
-    "Win32_System_Variant",
+    "Win32_Security",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 # GPUI only writes the "PNG" clipboard format: most Windows programs want a bitmap.
 arboard = "3"
+tray-icon = "0.27"
+raw-window-handle = "0.6"
 
 [dev-dependencies]
 hmac = "0.13"

@@ -1,6 +1,6 @@
 //! Navigation: company switcher, server rail, channels, direct messages and the account.
 
-use super::widgets::glow;
+use super::{room::with_volume_menu, widgets::glow};
 use gpui_kit::component::{
     Placement,
     menu::{ContextMenuExt, DropdownMenu, PopupMenu, PopupMenuItem},
@@ -645,20 +645,23 @@ impl Hypinu {
     }
 
     /// Who is inside a room, listed under it.
-    fn room_people(chat: &Chat, channel: i64, cx: &App) -> Vec<Div> {
+    fn room_people(chat: &Chat, channel: i64, cx: &App) -> Vec<AnyElement> {
         let muted = cx.theme().muted_foreground;
+        let call = chat.call.as_ref().filter(|c| c.channel == channel);
         chat.rooms
             .get(&channel)
             .into_iter()
             .flatten()
             .map(|name| {
-                h_flex()
+                let row = h_flex()
+                    .id(SharedString::from(format!("inside-{channel}-{name}")))
                     .pl_8()
                     .py(px(2.))
                     .gap_2()
                     .items_center()
                     .child(avatar(name, 18.))
-                    .child(div().text_xs().text_color(muted).child(name.clone()))
+                    .child(div().text_xs().text_color(muted).child(name.clone()));
+                with_volume_menu(row, call, name)
             })
             .collect()
     }

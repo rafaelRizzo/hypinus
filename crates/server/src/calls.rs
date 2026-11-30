@@ -71,8 +71,9 @@ impl Livekit {
         }))
     }
 
-    /// A signed JWT granting `video` to `identity`.
-    fn token(&self, identity: &str, video: Value) -> Result<String> {
+    /// A signed JWT granting `video` to `identity`. Others in the room read
+    /// `metadata`, which a participant cannot change.
+    fn token(&self, identity: &str, metadata: &str, video: Value) -> Result<String> {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_err(internal)?
@@ -82,6 +83,7 @@ impl Livekit {
             "iss": self.key,
             "sub": identity,
             "name": identity,
+            "metadata": metadata,
             "nbf": now.saturating_sub(10),
             "exp": now + TOKEN_SECONDS,
             "video": video,
@@ -98,7 +100,7 @@ impl Livekit {
     /// One call to the room service.
     async fn call(&self, method: &str, grant: Value, request: Value) -> Result<Value> {
         let url = format!("{}/twirp/livekit.RoomService/{method}", self.api);
-        let bearer = format!("Bearer {}", self.token("hypinu-server", grant)?);
+        let bearer = format!("Bearer {}", self.token("hypinu-server", "", grant)?);
         tokio::task::spawn_blocking(move || {
             let agent: ureq::Agent = ureq::Agent::config_builder()
                 .timeout_global(Some(Duration::from_secs(5)))
@@ -239,7 +241,8 @@ pub async fn join(
         "canSubscribe": true,
         "canPublishData": false,
     });
-    let token = livekit.token(&member.username, grant)?;
+    // The id stays the same when the name changes.
+    let token = livekit.token(&member.username, &member.id.to_string(), grant)?;
     audit(
         &app.db,
         Some(role.company_id),
@@ -378,12 +381,13 @@ mod tests {
             secret: "segredo-com-bastante-tamanho-aqui".into(),
         };
         let token = livekit
-            .token("ana", json!({ "room": "channel-1", "roomJoin": true }))
+            .token("ana", "7", json!({ "room": "channel-1", "roomJoin": true }))
             .unwrap();
         let parts: Vec<&str> = token.split('.').collect();
         assert_eq!(parts.len(), 3);
         let claims: Value = serde_json::from_slice(&BASE64.decode(parts[1]).unwrap()).unwrap();
         assert_eq!(claims["sub"], "ana");
+        assert_eq!(claims["metadata"], "7");
         assert_eq!(claims["iss"], "chave");
         assert_eq!(claims["video"]["room"], "channel-1");
         let mut mac = Hmac::<Sha256>::new_from_slice(livekit.secret.as_bytes()).unwrap();

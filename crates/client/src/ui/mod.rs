@@ -215,18 +215,12 @@ impl Hypinu {
             };
             return content.child(empty_state(text, cx)).children(notice);
         }
-        // A direct message in a call: only the call while the screen is enlarged,
-        // otherwise the call above and the conversation below.
+        // A direct message in a call: the call above and the conversation below.
         let direct = chat.channel().is_some_and(|c| c.dm);
         let calling = chat
             .call
             .as_ref()
             .filter(|c| direct && c.channel == chat.current);
-        if calling.is_some_and(|c| c.theater) {
-            return content
-                .child(appear(place("room"), self.room_view(chat, window, cx), cx))
-                .children(notice);
-        }
         if chat.showing_messages() {
             let split = calling.is_some().then(|| {
                 let height = f32::from(window.viewport_size().height) * DIRECT_CALL;
@@ -309,11 +303,6 @@ impl Hypinu {
         if chat.company == 0 && !chat.loading.workspace {
             return self.onboarding_view(chat, cx);
         }
-        // Watching a screen enlarged: the navigation steps aside.
-        let theater = chat
-            .call
-            .as_ref()
-            .is_some_and(|c| c.theater && c.channel == chat.current);
         let content = self.content(chat, window, cx);
         let main = panel(cx)
             .flex_1()
@@ -325,14 +314,13 @@ impl Hypinu {
             .members_open
             .then(|| self.members_panel(chat, cx))
             .flatten()
-            .filter(|_| !theater)
             .map(|members| appear("members-panel", members, cx));
         h_flex()
             .size_full()
             .items_stretch()
             .p(px(GAP))
             .gap(px(GAP))
-            .children((!theater).then(|| self.sidebar(chat, cx)))
+            .child(self.sidebar(chat, cx))
             .child(main)
             .children(members)
     }
