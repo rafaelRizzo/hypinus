@@ -37,6 +37,8 @@ pub struct Chat {
     pub company: i64,
     /// Current server of the company.
     pub server: Option<i64>,
+    /// The direct messages are open instead of a server.
+    pub direct: bool,
     /// Channels and direct messages of the current company.
     pub channels: Vec<Channel>,
     pub current: i64,
@@ -206,6 +208,7 @@ impl Chat {
             draft_waves: HashMap::new(),
             icons: HashMap::new(),
             rooms: HashMap::new(),
+            direct: false,
             call: None,
             share: ShareChoice::default(),
             devices: settings::load().devices,

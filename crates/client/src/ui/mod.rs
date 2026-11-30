@@ -124,8 +124,18 @@ impl Hypinu {
             icon_button("pins", "pin", "Mensagens fixadas")
                 .on_click(cx.listener(|this, _, window, cx| this.open_pins(window, cx)))
         });
+        let call = channel
+            .filter(|c| c.dm && chat.call.as_ref().is_none_or(|call| call.channel != c.id))
+            .map(|c| {
+                let id = c.id;
+                icon_button("dm-call", "phone", "Ligar")
+                    .on_click(cx.listener(move |this, _, _, cx| this.join_room(id, cx)))
+            });
         let title = channel.map_or_else(
             || {
+                if chat.direct {
+                    return "Mensagens diretas".to_string();
+                }
                 chat.server()
                     .map_or_else(String::new, |server| server.name.clone())
             },
@@ -161,6 +171,7 @@ impl Hypinu {
                     .children(server),
             )
             .children(search)
+            .children(call)
             .children(pins)
             .children(manage)
             .children(configure)
@@ -195,14 +206,60 @@ impl Hypinu {
                 .children(notice);
         }
         if chat.channel().is_none() {
-            let text = if chat.server.is_some() {
+            let text = if chat.direct {
+                "Comece uma conversa pelo + ao lado de Mensagens diretas."
+            } else if chat.server.is_some() {
                 "Nenhum canal neste servidor."
             } else {
                 "Você ainda não está em nenhum servidor desta org."
             };
             return content.child(empty_state(text, cx)).children(notice);
         }
+        // A direct message in a call: only the call while the screen is enlarged,
+        // otherwise the call above and the conversation below.
+        let direct = chat.channel().is_some_and(|c| c.dm);
+        let calling = chat
+            .call
+            .as_ref()
+            .filter(|c| direct && c.channel == chat.current);
+        if calling.is_some_and(|c| c.theater) {
+            return content
+                .child(appear(place("room"), self.room_view(chat, window, cx), cx))
+                .children(notice);
+        }
         if chat.showing_messages() {
+            let split = calling.is_some().then(|| {
+                let height = f32::from(window.viewport_size().height) * DIRECT_CALL;
+                let call = self
+                    .room_view(chat, window, cx)
+                    .flex_none()
+                    .h(px(height))
+                    .pb_2()
+                    .border_b_1()
+                    .border_color(cx.theme().border);
+                appear(place("direct-call"), call, cx)
+            });
+            // The other side called and this member has not answered.
+            let ringing = (direct && calling.is_none() && chat.rooms.contains_key(&chat.current))
+                .then(|| {
+                    let channel = chat.current;
+                    let bar = h_flex()
+                        .gap_3()
+                        .justify_center()
+                        .items_center()
+                        .child(icon("phone-call").size_4().text_color(cx.theme().success))
+                        .child(div().text_sm().child("Chamada em andamento"))
+                        .child(
+                            btn("answer")
+                                .small()
+                                .primary()
+                                .label("Entrar na chamada")
+                                .on_click(
+                                    cx.listener(move |this, _, _, cx| this.join_room(channel, cx)),
+                                ),
+                        );
+                    fade_in("ringing", bar, cx)
+                });
             let older = (chat.has_older == Some(true)).then(|| {
                 btn("older")
                     .ghost()
@@ -219,6 +276,8 @@ impl Hypinu {
                     .on_click(cx.listener(move |this, _, _, cx| this.show(channel, topic, cx)))
             });
             return content
+                .children(split)
+                .children(ringing)
                 .children(self.topic_header(chat, cx))
                 .children(older)
                 .child(appear(place("messages"), self.messages(chat, cx), cx))
@@ -279,6 +338,9 @@ impl Hypinu {
     }
 }
 
+/// Share of the window a call takes above its direct message.
+pub const DIRECT_CALL: f32 = 0.5;
+
 fn empty_state(text: &'static str, cx: &App) -> Div {
     v_flex()
         .flex_1()
@@ -292,6 +354,13 @@ fn empty_state(text: &'static str, cx: &App) -> Div {
 
 impl Render for Hypinu {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Nothing but the watched screen: no title bar, no navigation.
+        if let Some(screen) = self.fullscreen_view(window, cx) {
+            return screen
+                .bg(cx.theme().background)
+                .text_color(cx.theme().foreground)
+                .into_any_element();
+        }
         let view = match &self.chat {
             // Stays until the first load, so the app appears whole.
             Some(chat) if chat.loading.workspace && chat.companies.is_empty() => {
@@ -308,11 +377,12 @@ impl Render for Hypinu {
             }
         };
         // The server you are in, centered in our own title bar.
-        let title = self
-            .chat
-            .as_ref()
-            .and_then(|chat| chat.server())
-            .map(|server| server.name.to_uppercase());
+        let title = self.chat.as_ref().and_then(|chat| {
+            if chat.direct {
+                return Some("MENSAGENS DIRETAS".to_string());
+            }
+            chat.server().map(|server| server.name.to_uppercase())
+        });
         // Over the drag area of the title bar: without `occlude` the click moves the window.
         let update = self.update.as_ref().map(|version| {
             let button = btn("update")
@@ -374,5 +444,6 @@ impl Render for Hypinu {
                     .child(view)
                     .children(self.viewer(window, cx)),
             )
+            .into_any_element()
     }
 }

@@ -30,6 +30,8 @@ pub struct InCall {
     pub picture: Option<(String, u64, Arc<RenderImage>)>,
     /// The stage takes the whole window.
     pub theater: bool,
+    /// The whole monitor was asked for, to be given back when the watching ends.
+    pub fullscreen: bool,
     _updates: Task<()>,
 }
 
@@ -50,9 +52,23 @@ impl InCall {
             watching: None,
             picture: None,
             theater: false,
+            fullscreen: false,
             _updates: Task::ready(()),
         }
     }
+}
+
+/// Deferred: the call may end from inside an update of the window.
+fn end_fullscreen(cx: &mut App) {
+    cx.defer(|cx| {
+        for window in cx.windows() {
+            let _ = window.update(cx, |_, window, _| {
+                if window.is_fullscreen() {
+                    window.toggle_fullscreen();
+                }
+            });
+        }
+    });
 }
 
 impl Hypinu {
@@ -124,6 +140,7 @@ impl Hypinu {
                 watching: None,
                 picture: None,
                 theater: false,
+                fullscreen: false,
                 _updates: updates,
             });
         }
@@ -141,21 +158,15 @@ impl Hypinu {
                 sounds::play(Sound::Join);
             }
             Update::Peers(peers) => {
-                let sharing =
-                    |name: &String| peers.iter().any(|p| p.name == *name && p.sharing && !p.me);
-                // Follows the first screen that shows up, and lets go when it ends.
-                if !call.watching.as_ref().is_some_and(sharing) {
-                    call.watching = peers
-                        .iter()
-                        .find(|p| p.sharing && !p.me)
-                        .map(|p| p.name.clone());
-                    if call.watching.is_none() {
-                        call.theater = false;
-                        if let Some((_, _, old)) = call.picture.take() {
-                            cx.drop_image(old, None);
-                        }
-                    }
+                // Watching is always asked for: it only lets go when the share ends.
+                let ended = call
+                    .watching
+                    .as_ref()
+                    .is_some_and(|name| !peers.iter().any(|p| p.name == *name && p.sharing));
+                if ended {
+                    self.watch_screen(None, cx);
                 }
+                let Some(call) = self.call_mut() else { return };
                 if call.peers == peers {
                     return;
                 }
@@ -180,10 +191,13 @@ impl Hypinu {
                 if call.connected {
                     sounds::play(Sound::Leave);
                 }
-                if let Some(call) = chat.call.take()
-                    && let Some((_, _, old)) = call.picture
-                {
-                    cx.drop_image(old, None);
+                if let Some(call) = chat.call.take() {
+                    if call.fullscreen {
+                        end_fullscreen(cx);
+                    }
+                    if let Some((_, _, old)) = call.picture {
+                        cx.drop_image(old, None);
+                    }
                 }
                 if let Some(reason) = reason {
                     self.notice = reason.into();
@@ -231,6 +245,9 @@ impl Hypinu {
             if call.connected {
                 sounds::play(Sound::Leave);
             }
+            if call.fullscreen {
+                end_fullscreen(cx);
+            }
             if let Some((_, _, old)) = call.picture {
                 cx.drop_image(old, None);
             }
@@ -265,9 +282,23 @@ impl Hypinu {
         cx.notify();
     }
 
-    pub fn watch_screen(&mut self, owner: String, cx: &mut Context<Self>) {
+    /// `None` stops watching.
+    pub fn watch_screen(&mut self, owner: Option<String>, cx: &mut Context<Self>) {
         if let Some(call) = self.call_mut() {
-            call.watching = Some(owner);
+            if owner.is_none() {
+                call.theater = false;
+                if std::mem::take(&mut call.fullscreen) {
+                    end_fullscreen(cx);
+                }
+            }
+            let stale = call
+                .picture
+                .take_if(|(name, ..)| Some(&*name) != owner.as_ref());
+            if let Some((_, _, old)) = stale {
+                cx.drop_image(old, None);
+            }
+            call.handle.send(Command::Watch(owner.clone()));
+            call.watching = owner;
         }
         self.draw_frame(cx);
         cx.notify();
@@ -276,6 +307,14 @@ impl Hypinu {
     pub fn toggle_theater(&mut self, cx: &mut Context<Self>) {
         if let Some(call) = self.call_mut() {
             call.theater = !call.theater;
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_fullscreen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(call) = self.call_mut() {
+            call.fullscreen = !window.is_fullscreen();
+            window.toggle_fullscreen();
         }
         cx.notify();
     }

@@ -68,6 +68,8 @@ Em 2026-11-28 passaram: `cargo test -- --include-ignored` (PostgreSQL e Alarik r
 
 - [ ] Chat: zoom de imagem, avançar o áudio clicando nas barras, tamanho da fonte, respostas rápidas, botão de ir para o fim, cores nos blocos de código
 
+- [ ] Lista de amigos por servidor
+- [ ] Verificar o anel de quem fala: parece acender só com som muito alto (vem do LiveKit; conferir `audio.active_level` do servidor e o ganho do microfone)
 - [ ] Câmera nas salas
 - [ ] Salas: testar com duas pessoas em máquinas diferentes, e fora da rede local
 - [ ] Som do computador fora do Windows

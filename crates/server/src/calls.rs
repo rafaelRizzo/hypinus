@@ -200,7 +200,7 @@ fn livekit(app: &App) -> Result<&Livekit> {
     ))
 }
 
-/// A token to enter a room, for who can see its channel.
+/// A token to enter a room or call a direct message, for who can see the channel.
 pub async fn join(
     State(app): State<App>,
     Auth(member): Auth,
@@ -208,12 +208,14 @@ pub async fn join(
 ) -> Result<Json<CallToken>> {
     let role = access::channel(&app.db, channel, member.id).await?;
     let livekit = livekit(&app)?;
-    let (name, limit): (String, Option<i32>) =
-        sqlx::query_as("SELECT name, user_limit FROM channels WHERE id = $1 AND kind = 'voice'")
-            .bind(channel)
-            .fetch_optional(&app.db)
-            .await?
-            .ok_or(Error(StatusCode::NOT_FOUND, "sala não existe"))?;
+    let (name, limit): (String, Option<i32>) = sqlx::query_as(
+        "SELECT name, user_limit FROM channels
+             WHERE id = $1 AND (kind = 'voice' OR dm_key IS NOT NULL)",
+    )
+    .bind(channel)
+    .fetch_optional(&app.db)
+    .await?
+    .ok_or(Error(StatusCode::NOT_FOUND, "sala não existe"))?;
     if let Some(limit) = limit {
         let limit = limit as u32;
         // Said here in words: the room server would only refuse the connection.
@@ -260,7 +262,8 @@ pub async fn list(
 ) -> Result<Json<Vec<CallState>>> {
     access::company(&app.db, company, member.id).await?;
     let visible: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM channels WHERE company_id = $1 AND kind = 'voice' AND can_see(id, $2)",
+        "SELECT id FROM channels
+         WHERE company_id = $1 AND (kind = 'voice' OR dm_key IS NOT NULL) AND can_see(id, $2)",
     )
     .bind(company)
     .bind(member.id)

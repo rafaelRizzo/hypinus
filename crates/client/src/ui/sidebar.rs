@@ -13,7 +13,7 @@ use super::{
     motion::{SETTLE_SPREAD, settle},
     prelude::*,
     resize::{Panel, resize_handle},
-    widgets::{GAP, HEADER_HEIGHT, avatar, menu_item, panel, status_dot},
+    widgets::{GAP, HEADER_HEIGHT, avatar, brand_mark, menu_item, panel, status_dot},
 };
 
 /// The column of servers: a square of 40 and the ring around it.
@@ -406,7 +406,7 @@ impl Hypinu {
                     .channels
                     .iter()
                     .any(|c| c.server_id == Some(id) && chat.calls_attention(c));
-                let selected = chat.server == Some(id);
+                let selected = chat.server == Some(id) && !chat.direct;
                 let square = btn(("server", id as u64))
                     .size(px(40.))
                     .rounded(px(10.))
@@ -491,9 +491,79 @@ impl Hypinu {
                 .py(room)
                 .items_center()
                 .gap_2()
+                .child(self.direct_square(chat, quiet, cx))
+                .child(
+                    div()
+                        .w(px(24.))
+                        .h(px(1.))
+                        .flex_shrink_0()
+                        .bg(cx.theme().border),
+                )
                 .children(squares)
                 .children(add),
         )
+    }
+
+    /// The first square of the rail: the direct messages, apart from the servers.
+    fn direct_square(&self, chat: &Chat, quiet: bool, cx: &mut Context<Self>) -> Div {
+        let direct = || chat.channels.iter().filter(|c| c.dm);
+        let unread: u32 = direct()
+            .filter(|c| chat.calls_attention(c))
+            .map(|c| c.unread)
+            .sum();
+        let calling = direct().any(|c| chat.rooms.contains_key(&c.id));
+        let square = btn("direct-messages")
+            .ghost()
+            .size(px(40.))
+            .p_0()
+            .rounded(px(10.))
+            .child(brand_mark(40.))
+            .when(quiet, |square| {
+                square
+                    .tooltip("Mensagens diretas")
+                    .tooltip_placement(Placement::Right)
+            })
+            .accessibility_label("Mensagens diretas")
+            .on_click(cx.listener(|this, _, _, cx| this.select_direct(cx)));
+        let selected = chat.direct.then(|| {
+            let color = if cx.theme().mode.is_dark() {
+                cx.theme().primary
+            } else {
+                cx.theme().ring
+            };
+            let ring = div()
+                .absolute()
+                .border_2()
+                .rounded(px(12.))
+                .border_color(color);
+            settle("direct-ring", ring, cx)
+        });
+        div()
+            .relative()
+            .p(px(1.))
+            .border_2()
+            .border_color(gpui_kit::transparent_black())
+            .flex_shrink_0()
+            .child(square)
+            .children(selected)
+            // A call going on in some direct message.
+            .children(calling.then(|| {
+                div()
+                    .absolute()
+                    .right(px(-2.))
+                    .top(px(-2.))
+                    .p(px(2.))
+                    .rounded_full()
+                    .bg(cx.theme().background)
+                    .child(icon("phone-call").size_3().text_color(cx.theme().success))
+            }))
+            .children((unread > 0 && !chat.direct).then(|| {
+                div()
+                    .absolute()
+                    .right(px(-2.))
+                    .bottom(px(-2.))
+                    .child(badge(unread as usize, cx))
+            }))
     }
 
     fn channel_row(
@@ -536,6 +606,11 @@ impl Hypinu {
                             .child(channel.name.clone()),
                     )
                     .children(silenced.then(|| icon("bell-off").size_3().text_color(faded)))
+                    // A call going on in a direct message.
+                    .children(
+                        (channel.dm && chat.rooms.contains_key(&id))
+                            .then(|| icon("phone-call").size_3().text_color(cx.theme().success)),
+                    )
                     .children((unread > 0).then(|| badge(unread as usize, cx)))
                     .children(channel.user_limit.map(|limit| {
                         let inside = chat.rooms.get(&id).map_or(0, Vec::len);
@@ -600,6 +675,9 @@ impl Hypinu {
         if chat.loading.workspace {
             return list.child(sidebar_skeleton());
         }
+        if chat.direct {
+            return self.direct_list(chat, list, cx);
+        }
 
         let pending = chat.announcements.iter().filter(|a| !a.acked).count();
         let announcements = btn("announcements")
@@ -653,23 +731,35 @@ impl Hypinu {
                     .children(Self::room_people(chat, c.id, cx))
             })
             .collect();
+
+        let new_channel = chat.is_admin().then(|| {
+            icon_button("add-channel", "plus", "Novo canal")
+                .on_click(cx.listener(|this, _, window, cx| this.open_new_channel(window, cx)))
+        });
+        list.child(announcements)
+            .children(about)
+            .children(chat.server().map(|_| section("CANAIS", new_channel, cx)))
+            .children(channels)
+    }
+
+    fn direct_list(
+        &self,
+        chat: &Chat,
+        list: Stateful<Div>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let direct: Vec<_> = chat
             .channels
             .iter()
             .filter(|c| c.dm)
             .map(|c| self.channel_row(chat, c, cx))
             .collect();
-        let no_direct = direct.is_empty().then(|| {
+        let empty = direct.is_empty().then(|| {
             div()
                 .px_2()
                 .text_xs()
                 .text_color(cx.theme().muted_foreground)
                 .child("Nenhuma conversa ainda")
-        });
-
-        let new_channel = chat.is_admin().then(|| {
-            icon_button("add-channel", "plus", "Novo canal")
-                .on_click(cx.listener(|this, _, window, cx| this.open_new_channel(window, cx)))
         });
         let new_direct = icon_button("add-dm", "plus", "Nova mensagem direta").on_click(
             cx.listener(|this, _, window, cx| {
@@ -677,14 +767,9 @@ impl Hypinu {
                 this.open_panel("Nova mensagem", Hypinu::direct_body, window, cx)
             }),
         );
-
-        list.child(announcements)
-            .children(about)
-            .children(chat.server().map(|_| section("CANAIS", new_channel, cx)))
-            .children(channels)
-            .child(section("MENSAGENS DIRETAS", Some(new_direct), cx))
+        list.child(section("MENSAGENS DIRETAS", Some(new_direct), cx))
             .children(direct)
-            .children(no_direct)
+            .children(empty)
     }
 
     /// Who is signed in, under the rail: a click opens the account, a right click
@@ -748,7 +833,11 @@ impl Hypinu {
             .gap_2()
             .text_color(cx.theme().sidebar_foreground)
             .child(self.switcher(chat, cx))
-            .children(self.server_header(chat, cx))
+            .children(
+                (!chat.direct)
+                    .then(|| self.server_header(chat, cx))
+                    .flatten(),
+            )
             .child(search)
             .child(self.channel_list(chat, cx))
             .children(self.call_panel(chat, cx));
